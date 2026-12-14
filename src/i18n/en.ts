@@ -73,7 +73,7 @@ export const en = {
   homeTitle: 'Get a feed by email',
   homeHeading: "A website's updates, in your inbox",
   homeIntro: (service: string) =>
-    `Many websites publish an Atom or RSS feed: the list of their latest posts. ${service} emails them to you, as often as you like. No account, no password, no ads, no tracking.`,
+    `Many websites publish an Atom or RSS feed: the list of their latest posts. ${service} emails them to you, all your feeds in one digest. No account, no password, no ads, no tracking.`,
   feedUrlLabel: 'Feed or website address',
   feedUrlButton: 'Show this feed',
   home: {
