@@ -49,7 +49,7 @@ export const es: Messages = {
   homeTitle: 'Recibir una fuente por correo electrónico',
   homeHeading: 'Las novedades de un sitio web, en su bandeja de entrada',
   homeIntro: (service) =>
-    `Muchos sitios web publican una fuente Atom o RSS: la lista de sus últimas publicaciones. ${service} se las envía por correo electrónico, con la frecuencia que usted prefiera. Sin cuenta, sin contraseña, sin publicidad, sin seguimiento.`,
+    `Muchos sitios web publican una fuente Atom o RSS: la lista de sus últimas publicaciones. ${service} se las envía por correo electrónico, todas sus fuentes en un solo resumen. Sin cuenta, sin contraseña, sin publicidad, sin seguimiento.`,
   feedUrlLabel: 'Dirección de la fuente o del sitio web',
   feedUrlButton: 'Ver esta fuente',
   home: {

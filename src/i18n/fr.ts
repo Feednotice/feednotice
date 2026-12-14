@@ -42,7 +42,7 @@ export const fr: Messages = {
   homeTitle: 'Recevoir un flux par courriel',
   homeHeading: "Les nouveautés d'un site, dans votre boîte aux lettres",
   homeIntro: (service) =>
-    `Beaucoup de sites publient un flux Atom ou RSS : la liste de leurs dernières publications. ${service} vous les envoie par courriel, au rythme que vous choisissez. Pas de compte, pas de mot de passe, pas de publicité, pas de pistage.`,
+    `Beaucoup de sites publient un flux Atom ou RSS : la liste de leurs dernières publications. ${service} vous les envoie par courriel, tous vos flux dans un seul récapitulatif. Pas de compte, pas de mot de passe, pas de publicité, pas de pistage.`,
   feedUrlLabel: 'Adresse du flux ou du site',
   feedUrlButton: 'Voir ce flux',
   home: {

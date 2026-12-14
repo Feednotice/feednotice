@@ -47,7 +47,7 @@ export const de: Messages = {
   homeTitle: 'Einen Feed per E-Mail erhalten',
   homeHeading: 'Neues von einer Website, in Ihrem Postfach',
   homeIntro: (service) =>
-    `Viele Websites veröffentlichen einen Atom- oder RSS-Feed: die Liste ihrer neuesten Beiträge. ${service} schickt sie Ihnen per E-Mail, so oft Sie möchten. Kein Konto, kein Passwort, keine Werbung, kein Tracking.`,
+    `Viele Websites veröffentlichen einen Atom- oder RSS-Feed: die Liste ihrer neuesten Beiträge. ${service} schickt sie Ihnen per E-Mail, alle Ihre Feeds in einer Zusammenfassung. Kein Konto, kein Passwort, keine Werbung, kein Tracking.`,
   feedUrlLabel: 'Adresse des Feeds oder der Website',
   feedUrlButton: 'Feed anzeigen',
   home: {
