@@ -4,6 +4,11 @@ Versions follow [semantic versioning](https://semver.org): a database schema cha
 setting that must be changed is called out under **Upgrading**. Images:
 `ghcr.io/feednotice/feednotice`, `-mta`, `-backup`, tagged with the version.
 
+## 0.5.1 (2026-12-15)
+
+- The home page and the terms describe one digest per reader (they still offered an email per
+  item), in all four languages.
+
 ## 0.5.0 (2026-12-14)
 
 **Upgrading**: the database schema goes from 7 to 8 at start-up. **Breaking**: there are no
