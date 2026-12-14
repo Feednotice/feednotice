@@ -54,20 +54,20 @@ export const de: Messages = {
     stepsHeading: 'So funktioniert es',
     steps: [
       'Fügen Sie die Adresse eines Feeds ein oder einfach die einer Website: Deren Feeds werden für Sie gefunden. Viele Websites bieten auch einen Link „Neue Beiträge per E-Mail erhalten“ an.',
-      'Geben Sie Ihre E-Mail-Adresse ein und wählen Sie die Häufigkeit: eine E-Mail pro neuem Beitrag oder eine tägliche oder wöchentliche Zusammenfassung, zur Uhrzeit Ihrer Wahl.',
+      'Geben Sie Ihre E-Mail-Adresse ein. Eine Zusammenfassung umfasst alle Feeds, denen Sie folgen, zur Uhrzeit und am Tag Ihrer Wahl.',
       'Bestätigen Sie über die E-Mail, die Sie erhalten. Danach enthält jede E-Mail einen Link zum Abbestellen mit einem Klick.',
     ],
     promisesHeading: 'Worauf Sie sich verlassen können',
     promises: [
-      'Kostenlos für Leserinnen und Leser, ohne Werbung in den E-Mails.',
+      'Keine Werbung in den E-Mails.',
       'Kein Tracking: kein Zählpixel, keine umgeschriebenen Links, keine Cookies. Die E-Mails lesen sich ohne Bilder genauso.',
       'Ihre Adresse wird nur für diese E-Mails verwendet, nie weitergegeben und gelöscht, sobald Sie Ihr letztes Abonnement beenden.',
-      'Mehrere Zusammenfassungen zur selben Uhrzeit kommen als eine E-Mail an, mit einem Abschnitt pro Website.',
+      'Eine E-Mail für alle Ihre Feeds, mit einem Abschnitt pro Website, nie eine pro Beitrag.',
       'Wenn eine Website ihren Feed einstellt, werden Sie benachrichtigt, statt vergeblich zu warten.',
     ],
     publishersHeading: 'Sie betreiben eine Website?',
     publishersText: (service) =>
-      `Lassen Sie Ihre Leserinnen und Leser Ihnen per E-Mail folgen, mit einem Link neben Ihrem Feed: kein Skript, kein Konto, keine Liste zu verwalten. ${service} ruft Ihren Feed schonend ab: einmal, unabhängig von der Zahl der Abonnenten, und innerhalb einer Minute, wenn er einen WebSub-Hub angibt.`,
+      `Lassen Sie Ihre Leserinnen und Leser Ihnen per E-Mail folgen, mit einem Link neben Ihrem Feed: kein Skript, kein Konto, keine Liste zu verwalten. ${service} ruft Ihren Feed schonend ab: einmal, unabhängig von der Zahl der Abonnenten, und Ihre Leserinnen und Leser erhalten Ihre Beiträge in ihrer Zusammenfassung.`,
     publishersCta: 'Link oder Button holen',
     faqHeading: 'Fragen',
     faq: [
@@ -350,7 +350,7 @@ export const de: Messages = {
       heading: 'Abonnieren',
       items: [
         'Tragen Sie nur Adressen ein, die Ihnen gehören oder die Sie verwenden dürfen. Jedes Abonnement muss von der Adresse selbst aus bestätigt werden.',
-        'Sie können jederzeit die Häufigkeit eines Feeds ändern, einen Feed abbestellen oder Ihre Adresse löschen: aus jeder E-Mail heraus oder unter „Meine Abonnements“.',
+        'Sie können jederzeit die Häufigkeit Ihrer Zusammenfassung ändern, einen Feed abbestellen oder Ihre Adresse löschen: aus jeder E-Mail heraus oder unter „Meine Abonnements“.',
         'Verwenden Sie den Dienst nicht, um massenhaft Anfragen zu senden, eine Adresse zu überfluten oder seine Beschränkungen zu umgehen. Anfragen, die nach Missbrauch aussehen, können abgelehnt und ihr Urheber gesperrt werden.',
       ],
     },

@@ -56,20 +56,20 @@ export const es: Messages = {
     stepsHeading: 'Cómo funciona',
     steps: [
       'Pegue la dirección de una fuente, o simplemente la de un sitio web: sus fuentes se encuentran por usted. Muchos sitios también ofrecen un enlace "Recibir las novedades por correo electrónico".',
-      'Escriba su dirección de correo electrónico y elija la frecuencia: un correo por cada novedad, o un resumen diario o semanal, a la hora que prefiera.',
+      'Escriba su dirección de correo electrónico. Un solo resumen reúne todas las fuentes que sigue, a la hora y el día que elija.',
       'Confirme desde el correo que reciba. A partir de entonces, cada correo incluye un enlace para darse de baja con un clic.',
     ],
     promisesHeading: 'Con qué puede contar',
     promises: [
-      'Gratuito para los lectores, sin publicidad en los correos.',
+      'Sin publicidad en los correos.',
       'Sin seguimiento: ni píxeles, ni enlaces reescritos, ni cookies. Los correos se leen igual sin imágenes.',
       'Su dirección solo se usa para estos correos, nunca se comparte y se borra en cuanto cancela su última suscripción.',
-      'Varios resúmenes a la misma hora llegan en un solo correo, con una sección por sitio.',
+      'Un solo correo para todas sus fuentes, con una sección por sitio, nunca uno por publicación.',
       'Si un sitio deja de publicar su fuente, se le avisa, en lugar de dejarle esperando.',
     ],
     publishersHeading: '¿Publica un sitio web?',
     publishersText: (service) =>
-      `Permita que sus lectores le sigan por correo electrónico con un solo enlace junto a su fuente: sin scripts, sin cuentas, sin listas que gestionar. ${service} lee su fuente con moderación, una sola vez sea cual sea el número de suscriptores, y en menos de un minuto si anuncia un hub de WebSub.`,
+      `Permita que sus lectores le sigan por correo electrónico con un solo enlace junto a su fuente: sin scripts, sin cuentas, sin listas que gestionar. ${service} lee su fuente con moderación, una sola vez sea cual sea el número de suscriptores, y sus lectores reciben sus publicaciones en su resumen.`,
     publishersCta: 'Obtener el enlace o un botón',
     faqHeading: 'Preguntas',
     faq: [
@@ -352,7 +352,7 @@ export const es: Messages = {
       heading: 'Suscripción',
       items: [
         'Suscriba únicamente direcciones que sean suyas o que esté autorizado a utilizar. Cada suscripción debe confirmarse desde la propia dirección.',
-        'Puede cambiar la frecuencia con la que recibe una fuente, darse de baja de una fuente o borrar su dirección en cualquier momento: desde cualquier correo o desde "Mis suscripciones".',
+        'Puede cambiar la frecuencia de su resumen, darse de baja de una fuente o borrar su dirección en cualquier momento: desde cualquier correo o desde "Mis suscripciones".',
         'No utilice el servicio para enviar solicitudes de forma masiva, para saturar una dirección ni para eludir sus límites. Las solicitudes que parezcan abusivas pueden rechazarse y su autor puede ser bloqueado.',
       ],
     },
