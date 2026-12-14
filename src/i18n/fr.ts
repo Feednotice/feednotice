@@ -31,9 +31,9 @@ export const fr: Messages = {
   languageSwitch: 'Langue',
 
   cadence: {
-    immediate: 'un courriel par nouveauté',
     daily: 'un récapitulatif par jour',
     weekly: 'un récapitulatif par semaine',
+    monthly: 'un récapitulatif par mois',
   },
   weekdays: ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'],
   onWeekday: (day) => `le ${day}`,
@@ -88,6 +88,10 @@ export const fr: Messages = {
   privacyLink: 'ce que nous en faisons',
   subscribeTerms: "En vous abonnant, vous acceptez les",
   termsLink: "conditions d'utilisation",
+  digestPromise: (trialDays, free) =>
+    free === null ? 'Un seul courriel regroupe les nouveautés de tous les flux que vous suivez ; vous choisissez son rythme dans « Mes abonnements ».'
+      : `Un seul courriel regroupe les nouveautés de tous les flux que vous suivez : ${trialDays > 0 ? `chaque jour pendant vos ${trialDays} premiers jours, puis ` : ''}${free}, ou chaque jour avec une offre payante. Vous pouvez le changer dans « Mes abonnements ».`,
+  scheduleUntil: (now, until, then) => `${now} jusqu'au ${until}, puis ${then}`,
 
   feedErrorTitle: 'Flux illisible',
   feedErrorHeading: 'Ce flux ne peut pas être lu',
@@ -100,7 +104,6 @@ export const fr: Messages = {
     `${service} accepte les flux Atom et RSS. Vérifiez l'adresse : elle se termine souvent par .xml, /feed, /rss ou /atom.`,
   invalidFeedUrl: "L'adresse du flux n'est pas valide.",
   invalidEmail: "Cette adresse de courriel n'a pas l'air valide.",
-  chooseCadence: 'Choisissez un rythme.',
   tooManyTitle: 'Trop de demandes',
   tooManyText: 'Réessayez dans une heure.',
   errorTitle: 'Erreur',
@@ -138,12 +141,11 @@ export const fr: Messages = {
   unsubscribedText: "Vous ne recevrez plus rien pour ce flux. Si c'était votre dernier abonnement, votre adresse a été effacée.",
   unsubscribedNote: "Une erreur ? Il suffit de vous abonner à nouveau depuis le site d'origine.",
 
-  stopDigestTitle: (kind) => (kind === 'daily' ? 'Arrêter le récapitulatif quotidien' : 'Arrêter le récapitulatif hebdomadaire'),
-  stopDigestText: (kind, n) =>
-    `Arrêter le récapitulatif ${kind === 'daily' ? 'quotidien' : 'hebdomadaire'} ? Il regroupe ${n === 1 ? '1 flux' : `${n} flux`} :`,
+  stopDigestTitle: 'Arrêter votre récapitulatif',
+  stopDigestText: (n) => `Arrêter votre récapitulatif ? Il regroupe ${n === 1 ? '1 flux' : `${n} flux`} :`,
   stopDigestButton: 'Arrêter ce récapitulatif',
-  stopDigestOther: "Vos autres abonnements ne changent pas. Pour n'arrêter qu'un flux, utilisez le lien sous ce flux dans le courriel, ou :",
-  stoppedDigestText: "Vous ne recevrez plus ce récapitulatif. S'il contenait vos derniers abonnements, votre adresse a été effacée.",
+  stopDigestOther: "Pour n'arrêter qu'un flux, utilisez le lien sous ce flux dans le courriel, ou :",
+  stoppedDigestText: 'Vous ne recevrez plus ce récapitulatif : vos abonnements sont arrêtés et votre adresse est effacée.',
 
   accountTitle: 'Mes abonnements',
   accountRequestText: 'Pas de mot de passe : donnez votre adresse, vous recevrez un lien valable 24 heures qui ouvre votre espace.',
@@ -153,15 +155,8 @@ export const fr: Messages = {
   accountAddress: (email) => `Adresse : ${email}`,
   accountNone: 'Aucun abonnement.',
   accountColFeed: 'Flux',
-  accountColCadence: 'Rythme',
-  accountColWhen: 'Quand',
   accountPending: 'en attente de confirmation',
-  accountAsPublished: 'dès la parution',
-  accountChange: 'Changer',
   accountStop: 'Arrêter',
-  accountCadenceAria: (feed) => `Rythme pour ${feed}`,
-  accountHourAria: (feed) => `Heure du récapitulatif pour ${feed}`,
-  accountDayAria: (feed) => `Jour du récapitulatif pour ${feed}`,
   watchPlanName: 'Veille',
   accountPlan: (plan) => `Offre ${plan}`,
   accountWatchHeading: 'Filtres et pauses',
@@ -188,6 +183,15 @@ export const fr: Messages = {
   accountDeleteButton: 'Tout arrêter et effacer mon adresse',
   accountErasedTitle: 'Adresse effacée',
   accountErasedText: 'Tous vos abonnements sont arrêtés et votre adresse est effacée.',
+  accountDigestHeading: 'Votre récapitulatif',
+  accountDigestNow: (schedule) => `Vous recevez ${schedule}, qui regroupe tous vos flux.`,
+  accountDailyNeedsPlan: (then) => `Le récapitulatif quotidien fait partie d'une offre payante : d'ici là, vous recevez ${then}.`,
+  accountHourLabel: 'Heure',
+  accountDayLabel: 'Jour du récapitulatif hebdomadaire',
+  accountMonthlyNote: 'Un récapitulatif mensuel arrive le premier jour de chaque mois.',
+  accountDigestSave: 'Enregistrer',
+  accountPlansLink: 'Voir les offres',
+  dailyPlanName: 'Quotidien',
 
   publishersTitle: 'Éditeurs',
   publishersHeading: 'Proposer vos nouveautés par courriel',
@@ -213,7 +217,7 @@ export const fr: Messages = {
     `des en-têtes ETag ou Last-Modified honorés : ${service} lit votre flux toutes les ${minutes} minutes environ, une seule fois quel que soit le nombre d'abonnés.`,
   ],
 
-  cadenceShort: { immediate: 'Par nouveauté', daily: 'Quotidien', weekly: 'Hebdomadaire' },
+  cadenceShort: { daily: 'Quotidien', weekly: 'Hebdomadaire', monthly: 'Mensuel' },
   planNames: { free: 'Gratuite', pro: 'Pro', business: 'Business' },
   publisherSignInHeading: 'Espace éditeur',
   publisherSignInText: "Vérifiez votre domaine pour afficher votre nom et un texte d'accueil sur la page d'abonnement de vos flux, et voir combien de personnes les suivent. Pas de mot de passe : nous vous envoyons un lien.",
@@ -432,14 +436,12 @@ export const fr: Messages = {
 
   mail: {
     via: (feed, service) => `${feed} via ${service}`,
-    read: 'Lire',
-    readOn: (host) => `Lire sur ${host}`,
     footerWhy: (feed, url) => `Vous recevez ce courriel parce que cette adresse est abonnée aux nouveautés de « ${feed} » (${url}).`,
     footerWhyShort: (feed) => `Vous recevez ce courriel parce que cette adresse est abonnée aux nouveautés de « ${feed} ».`,
     footerUnsubscribe: 'Se désabonner en un clic',
     footerManage: 'Gérer vos abonnements',
     footerNoTracking: (service) => `${service} ne suit ni l'ouverture de ses courriels ni les clics sur leurs liens.`,
-    digestHeading: { daily: 'Les nouveautés du jour', weekly: 'Les nouveautés de la semaine', burst: (n) => `${n} nouveautés d'un coup` },
+    digestHeading: { daily: 'Les nouveautés du jour', weekly: 'Les nouveautés de la semaine', monthly: 'Les nouveautés du mois' },
     count: (n) => (n === 1 ? '1 nouveauté' : `${n} nouveautés`),
     removedSubject: (feed) => `« ${feed} » n'est plus disponible`,
     removedBody: (p) => `Bonjour,
@@ -460,10 +462,26 @@ ${p.service}`,
       `Si le site publie désormais son flux à une autre adresse, abonnez-vous à la nouvelle depuis le site.`,
     ],
     mergedSubject: (kind, n, feeds) =>
-      `Votre récapitulatif ${kind === 'daily' ? 'du jour' : 'de la semaine'} : ${n === 1 ? '1 nouveauté' : `${n} nouveautés`} de ${feeds} flux`,
+      `Votre récapitulatif ${({ daily: 'du jour', weekly: 'de la semaine', monthly: 'du mois' } as const)[kind]} : ${n === 1 ? '1 nouveauté' : `${n} nouveautés`} de ${feeds} flux`,
     mergedUnsubscribeFeed: 'Se désabonner de ce flux',
-    mergedWhy: (feeds, kind) => `Vous recevez ce récapitulatif ${kind === 'daily' ? 'quotidien' : 'hebdomadaire'} parce que cette adresse est abonnée à ces ${feeds} flux.`,
-    mergedStop: (kind) => `Arrêter ce récapitulatif ${kind === 'daily' ? 'quotidien' : 'hebdomadaire'}`,
+    mergedWhy: (feeds, kind) => `Vous recevez ce récapitulatif ${({ daily: 'quotidien', weekly: 'hebdomadaire', monthly: 'mensuel' } as const)[kind]} parce que cette adresse est abonnée à ces ${feeds} flux.`,
+    mergedStop: 'Arrêter ce récapitulatif (tous ces flux)',
+    moreOn: (n, host) => `${n === 1 ? '1 autre' : `${n} autres`} sur ${host}`,
+    trialEnds: (date, then) => `Vos récapitulatifs quotidiens gratuits s'arrêtent le ${date} ; ensuite, vous recevrez ${then}.`,
+    dailyNeedsPlan: (then) => `Vous avez demandé un récapitulatif quotidien : il fait partie d'une offre payante, vous recevez donc ${then}.`,
+    keepDaily: 'Recevoir un récapitulatif par jour',
+    ceilingSubject: (service) => `Votre offre ${service} et votre nombre d'abonnés`,
+    ceilingBody: (p) => `Bonjour,
+
+Vos flux comptent maintenant ${p.subscribers} abonnés. Votre offre ${p.plan} offre un récapitulatif
+quotidien à vos ${p.ceiling} premiers abonnés ; les autres reçoivent désormais vos nouveautés au
+rythme de leur propre offre (un récapitulatif par semaine pour la plupart). Tous reçoivent
+toujours chaque nouveauté.
+
+Pour offrir un récapitulatif quotidien à tous vos abonnés, écrivez à ${p.contact}.
+
+--
+${p.service}`,
     welcomeFrom: (name) => `Un mot de ${name} :`,
     confirmSubject: (host) => `Confirmez votre abonnement aux nouveautés de ${host}`,
     confirmBody: (p) => `Bonjour,

@@ -2,8 +2,9 @@
 
 import type { Locale } from './i18n/index.ts';
 
-export type Cadence = 'immediate' | 'daily' | 'weekly';
-export const CADENCES: Cadence[] = ['immediate', 'daily', 'weekly'];
+/** How often a reader gets their digest: one email per period, gathering all their feeds. */
+export type Cadence = 'daily' | 'weekly' | 'monthly';
+export const CADENCES: Cadence[] = ['daily', 'weekly', 'monthly'];
 
 export interface FeedRow {
   id: number;
@@ -25,6 +26,8 @@ export interface FeedRow {
   last_error: string | null;
   status: 'active' | 'dead';
   dead_at: number | null;
+  /** Set by the operator: every reader of this feed may get it daily (see src/schedule.ts). */
+  sponsored: number;
 }
 
 export interface EntryRow {
@@ -42,13 +45,13 @@ export interface SubscriptionRow {
   id: number;
   subscriber_id: number;
   feed_id: number;
-  cadence: Cadence;
   status: 'pending' | 'active';
   created_at: number;
   confirmed_at: number | null;
+  /** When this subscription's entries last went out in a digest. */
   last_digest_at: number | null;
-  digest_hour: number | null;
-  digest_weekday: number | null;
+  // The columns cadence, digest_hour and digest_weekday are unused since schema 8: the
+  // schedule belongs to the reader (SubscriberRow).
   dead_notice_at: number | null;
   /** Watch plan (src/watch.ts): comma-separated words or phrases; empty = no filter. */
   include_words: string;
@@ -63,7 +66,15 @@ export interface SubscriberRow {
   locale: Locale;
   created_at: number;
   status: 'active' | 'suspended';
-  plan: 'free' | 'watch';
+  /** Readers' plans: daily digests (daily), daily digests with filters and pauses (watch). */
+  plan: 'free' | 'daily' | 'watch';
   /** End of the plan (ms); null: no end. */
   plan_until: number | null;
+  /** The reader's choice; their plan may give them less often (src/schedule.ts). */
+  cadence: Cadence;
+  /** Digest hour (0–23) and weekly day (1 = Monday … 7); NULL = service defaults. */
+  digest_hour: number | null;
+  digest_weekday: number | null;
+  /** Not before this time is anything due for this reader: a hint, never a promise. */
+  next_digest_at: number;
 }

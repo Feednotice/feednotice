@@ -2,9 +2,9 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { FeedRow } from '../src/model.ts';
+import { CADENCES, type FeedRow } from '../src/model.ts';
 import { formatDate, LOCALES, messages, negotiate } from '../src/i18n/index.ts';
-import { renderConfirmationMail } from '../src/mail/render.ts';
+import { renderCeilingMail, renderConfirmationMail, renderDigestMail, renderMergedDigestMail } from '../src/mail/render.ts';
 import { NO_BRAND } from '../src/web/brand.ts';
 import { homePage, page } from '../src/web/views.ts';
 import { makeCtx } from './helpers.ts';
@@ -47,11 +47,22 @@ describe('languages', () => {
       assert.match(html, new RegExp(`<html lang="${locale}"`));
       assert.doesNotMatch(html, /undefined|\[object |NaN/);
       const feed = { id: 1, url: 'https://blog.example/feed.xml', title: 'Blog', site_url: 'https://blog.example/' } as unknown as FeedRow;
-      for (const cadence of ['immediate', 'daily', 'weekly'] as const) {
-        const mail = renderConfirmationMail(config, locale, feed, 'a@example.org', 'https://service.test/c/x', cadence);
+      const m = messages(locale);
+      for (const cadence of CADENCES) {
+        const mail = renderConfirmationMail(config, locale, feed, 'a@example.org', 'https://service.test/c/x', m.cadence[cadence]);
         assert.doesNotMatch(mail.subject + mail.text + (mail.html ?? ''), /undefined|\[object |NaN/);
         assert.match(mail.text, /https:\/\/service\.test\/c\/x/);
+        // A digest with every optional part: a plan notice, "N more on", several feeds.
+        const entries = Array.from({ length: 12 }, (_, i) => ({ id: i, feed_id: 1, guid: null, link: `https://blog.example/${i}`, title: `T${i}`, summary: 'S', published_at: null, first_seen_at: 0 }));
+        const digest = renderMergedDigestMail(config, locale, [{ subscriptionId: 1, feed, entries }, { subscriptionId: 2, feed, entries: entries.slice(0, 1) }], 'a@example.org', 1, cadence,
+          { kind: 'trial-ends', at: Date.UTC(2026, 9, 1), then: 'weekly', url: 'https://service.test/pricing' });
+        assert.doesNotMatch(digest.subject + digest.text + (digest.html ?? ''), /undefined|\[object |NaN/);
+        assert.match(digest.text, /https:\/\/service\.test\/pricing/);
+        const single = renderDigestMail(config, locale, feed, entries, 'a@example.org', 1, cadence, { kind: 'daily-needs-plan', then: 'monthly', url: '' });
+        assert.doesNotMatch(single.subject + single.text + (single.html ?? ''), /undefined|\[object |NaN/);
       }
+      const ceiling = renderCeilingMail(config, locale, 'p@example.org', { plan: m.planNames.pro, subscribers: 12_000, ceiling: 10_000 });
+      assert.doesNotMatch(ceiling.subject + ceiling.text, /undefined|\[object |NaN/);
     });
   }
 });

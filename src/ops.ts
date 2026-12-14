@@ -4,7 +4,7 @@
 
 import type { Ctx } from './context.ts';
 import { backupProblems, offsiteStatus } from './backup.ts';
-import { slotStart } from './delivery.ts';
+import { slotStart } from './schedule.ts';
 import { sendCounted } from './mail/quota.ts';
 import { DAY, HOUR } from './ratelimit.ts';
 import { dayOf, getState, setState, totals, type StatKey } from './stats.ts';
@@ -25,7 +25,9 @@ const ALERT_EVERY = 6 * HOUR;
 export interface Snapshot {
   subscribers: number;
   suspended: number;
-  subscriptions: { immediate: number; daily: number; weekly: number; pending: number };
+  subscriptions: { active: number; pending: number };
+  /** Active readers by the cadence they chose, and those with a paid plan. */
+  readers: { daily: number; weekly: number; monthly: number; paid: number };
   feeds: { active: number; failing: number; dead: number };
   suppressions: number;
   publishers: number;
@@ -38,10 +40,14 @@ export function snapshot(ctx: Ctx): Snapshot {
     subscribers: one("SELECT COUNT(*) AS n FROM subscribers WHERE status = 'active'"),
     suspended: one("SELECT COUNT(*) AS n FROM subscribers WHERE status = 'suspended'"),
     subscriptions: {
-      immediate: one("SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'active' AND cadence = 'immediate'"),
-      daily: one("SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'active' AND cadence = 'daily'"),
-      weekly: one("SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'active' AND cadence = 'weekly'"),
+      active: one("SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'active'"),
       pending: one("SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'pending'"),
+    },
+    readers: {
+      daily: one("SELECT COUNT(*) AS n FROM subscribers WHERE status = 'active' AND cadence = 'daily'"),
+      weekly: one("SELECT COUNT(*) AS n FROM subscribers WHERE status = 'active' AND cadence = 'weekly'"),
+      monthly: one("SELECT COUNT(*) AS n FROM subscribers WHERE status = 'active' AND cadence = 'monthly'"),
+      paid: one(`SELECT COUNT(*) AS n FROM subscribers WHERE status = 'active' AND plan <> 'free' AND (plan_until IS NULL OR plan_until > ${Number(ctx.now())})`),
     },
     feeds: {
       active: one("SELECT COUNT(*) AS n FROM feeds WHERE status = 'active' AND error_count = 0"),
@@ -131,9 +137,11 @@ export function renderReport(ctx: Ctx, day: string, week: Totals, yesterday: Tot
     table([
       ['active subscribers', s.subscribers],
       ['suspended (bounced) addresses', s.suspended],
-      ['subscriptions, one email per item', s.subscriptions.immediate],
-      ['subscriptions, daily digest', s.subscriptions.daily],
-      ['subscriptions, weekly digest', s.subscriptions.weekly],
+      ['subscriptions', s.subscriptions.active],
+      ['readers asking for daily digests', s.readers.daily],
+      ['readers asking for weekly digests', s.readers.weekly],
+      ['readers asking for monthly digests', s.readers.monthly],
+      ['readers with a paid plan', s.readers.paid],
       ['awaiting confirmation', s.subscriptions.pending],
       ['feeds read normally', s.feeds.active],
       ['feeds currently failing', s.feeds.failing],
@@ -159,7 +167,7 @@ export async function sendOpsReport(ctx: Ctx): Promise<boolean> {
   const { config, db } = ctx;
   if (!config.opsEmail) return false;
   const now = ctx.now();
-  const slot = slotStart(now, config.timeZone, config.opsReportHour, null);
+  const slot = slotStart(now, config.timeZone, config.opsReportHour, 'daily', 1);
   const last = Number(getState(db, 'ops.report') ?? 0);
   if (last >= slot) return false;
   // Marked first: a report that cannot be sent is not retried every minute.

@@ -4,11 +4,11 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
-import { sendDigests, sendImmediate, slotStart } from '../src/delivery.ts';
+import { sendDigests } from '../src/delivery.ts';
 import type { ParsedEntry } from '../src/feed/parse.ts';
 import { ingestEntries } from '../src/ingest.ts';
 import { flushSends } from '../src/mail/quota.ts';
-import type { Cadence } from '../src/model.ts';
+import { slotStart } from '../src/schedule.ts';
 import { signToken } from '../src/tokens.ts';
 import { createServer } from '../src/web/server.ts';
 import { cleanWords, MAX_FILTERED, passesFilters, setFilters, setPause, setReaderPlan } from '../src/watch.ts';
@@ -39,15 +39,15 @@ function entry(id: string, title: string): ParsedEntry {
   return { id, link: `https://x.example/${id}`, title, summary: `Summary of ${id}`, published: null };
 }
 
-/** A feed, one reader subscribed with the given cadence, and a way to publish. */
-function setup(cadence: Cadence = 'immediate'): { ctx: TestCtx; publish: (id: string, title: string) => void } {
+/** A feed, one reader with daily digests, and a way to publish. */
+function setup(): { ctx: TestCtx; publish: (id: string, title: string) => void } {
   const ctx = makeCtx();
   const { db } = ctx;
   db.prepare("INSERT INTO feeds (url, title, created_at) VALUES ('https://x.example/feed', 'Town', ?)").run(ctx.now());
   ingestEntries(db, 1, [entry('old', 'Old')], ctx.now(), { baseline: true });
   db.prepare("INSERT INTO subscribers (email, created_at) VALUES ('reader@x.example', ?)").run(ctx.now());
   ctx.clock.t += MINUTE;
-  db.prepare("INSERT INTO subscriptions (subscriber_id, feed_id, cadence, status, created_at, confirmed_at) VALUES (1, 1, ?, 'active', ?, ?)").run(cadence, ctx.now(), ctx.now());
+  db.prepare("INSERT INTO subscriptions (subscriber_id, feed_id, cadence, status, created_at, confirmed_at) VALUES (1, 1, 'daily', 'active', ?, ?)").run(ctx.now(), ctx.now());
   const known: ParsedEntry[] = [entry('old', 'Old')];
   const publish = (id: string, title: string) => {
     ctx.clock.t += 30 * MINUTE;
@@ -57,7 +57,14 @@ function setup(cadence: Cadence = 'immediate'): { ctx: TestCtx; publish: (id: st
   return { ctx, publish };
 }
 
-const subjects = (ctx: TestCtx) => ctx.mailer.messages.map((m) => m.subject);
+/** The titles of the entries sent so far, all digests together. */
+const subjects = (ctx: TestCtx) => ctx.mailer.messages.flatMap((m) => [...m.text.matchAll(/^\* (.+)$/gm)].map((x) => x[1]));
+
+/** Moves to the next daily digest and sends it. */
+async function nextDigest(ctx: TestCtx): Promise<void> {
+  ctx.clock.t = slotStart(ctx.now() + DAY, ctx.config.timeZone, ctx.config.digestHour, 'daily', 1) + MINUTE;
+  await sendDigests(ctx);
+}
 
 describe('screening before sending', () => {
   it('sends only what the filters let through; the rest is never sent, not even later', async () => {
@@ -67,31 +74,29 @@ describe('screening before sending', () => {
     publish('a', 'Budget 2027 adopted');
     publish('b', 'Road works on Main Street');
     publish('c', 'Sport budget cut');
-    await sendImmediate(ctx);
+    await nextDigest(ctx);
     assert.deepEqual(subjects(ctx), ['Budget 2027 adopted']);
     const held = ctx.db.prepare("SELECT COUNT(*) AS n FROM deliveries WHERE status = 'sent' AND attempts = 0").get() as { n: number };
     assert.equal(held.n, 2, 'held back, recorded as handled');
     // Filters removed: what was held stays unsent; new entries all go.
     setFilters(ctx, 1, 1, '', '');
     publish('d', 'Library hours');
-    await sendImmediate(ctx);
+    await nextDigest(ctx);
     assert.deepEqual(subjects(ctx), ['Budget 2027 adopted', 'Library hours']);
   });
 
-  it('applies to digests too, and an empty digest is not sent', async () => {
-    const { ctx, publish } = setup('daily');
+  it('an empty digest is not sent', async () => {
+    const { ctx, publish } = setup();
     setReaderPlan(ctx, 1, 'watch', null);
     setFilters(ctx, 1, 1, 'vote', '');
     publish('a', 'Road works');
     publish('b', 'Vote on Sunday');
-    ctx.clock.t = slotStart(ctx.now() + DAY, ctx.config.timeZone, ctx.config.digestHour, null) + MINUTE;
-    await sendDigests(ctx);
+    await nextDigest(ctx);
     assert.equal(ctx.mailer.messages.length, 1);
     assert.match(ctx.mailer.messages[0].text, /Vote on Sunday/);
     assert.doesNotMatch(ctx.mailer.messages[0].text, /Road works/);
     publish('c', 'Road works again');
-    ctx.clock.t = slotStart(ctx.now() + DAY, ctx.config.timeZone, ctx.config.digestHour, null) + MINUTE;
-    await sendDigests(ctx);
+    await nextDigest(ctx);
     assert.equal(ctx.mailer.messages.length, 1, 'nothing passed the filter: no email');
   });
 
@@ -100,21 +105,21 @@ describe('screening before sending', () => {
     setReaderPlan(ctx, 1, 'watch', null);
     setPause(ctx, 1, 1, 7);
     publish('a', 'During the pause');
-    await sendImmediate(ctx);
+    await nextDigest(ctx);
     assert.deepEqual(subjects(ctx), []);
     ctx.clock.t += 8 * DAY;
     publish('b', 'After the pause');
-    await sendImmediate(ctx);
+    await nextDigest(ctx);
     assert.deepEqual(subjects(ctx), ['After the pause']);
     setPause(ctx, 1, 1, null); // until resumed
     publish('c', 'Paused again');
     ctx.clock.t += 60 * DAY;
     publish('d', 'Still paused');
-    await sendImmediate(ctx);
+    await nextDigest(ctx);
     assert.deepEqual(subjects(ctx), ['After the pause']);
     setPause(ctx, 1, 1, 0);
     publish('e', 'Resumed');
-    await sendImmediate(ctx);
+    await nextDigest(ctx);
     assert.deepEqual(subjects(ctx), ['After the pause', 'Resumed']);
   });
 
@@ -125,7 +130,7 @@ describe('screening before sending', () => {
     setPause(ctx, 1, 1, 30);
     ctx.clock.t += 2 * DAY;
     publish('a', 'Road works');
-    await sendImmediate(ctx);
+    await nextDigest(ctx);
     assert.deepEqual(subjects(ctx), ['Road works'], 'plan ended: everything is sent');
     const kept = ctx.db.prepare('SELECT include_words FROM subscriptions').get() as { include_words: string };
     assert.equal(kept.include_words, 'vote', 'settings kept for a renewal');
@@ -171,6 +176,10 @@ describe('account page', () => {
   it('without the plan: one line about it, and the forms are refused', async () => {
     const html = await (await fetch(site + manage)).text();
     assert.match(html, /With the Watch plan: keyword filters/);
+    // Trial over, daily asked for, no plan: the page says what they get, and why.
+    assert.match(html, /You get a weekly digest, gathering all your feeds\./);
+    assert.match(html, /Daily digests come with a paid plan: until then, you get a weekly digest\./);
+    assert.match(html, /<option value="daily" selected>A daily digest<\/option>/);
     assert.doesNotMatch(html, /name="include"/);
     await post({ action: 'filters', subscription: '1', include: 'vote', lang: 'en' });
     assert.equal((ctx.db.prepare('SELECT include_words FROM subscriptions').get() as { include_words: string }).include_words, '');

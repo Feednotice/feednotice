@@ -77,109 +77,143 @@ function fromName(config: Config, locale: Locale, feed: FeedRow): string {
   return messages(locale).mail.via(truncate(headerText(feed.title), 30), config.serviceName);
 }
 
-export function renderEntryMail(config: Config, locale: Locale, feed: FeedRow, entry: EntryRow, to: string, subscriptionId: number): OutgoingMail {
+/** A line about the reader's plan, at the top of their digest (src/delivery.ts). */
+export type DigestNotice =
+  | { kind: 'trial-ends'; at: number; then: Cadence; url: string }
+  | { kind: 'daily-needs-plan'; then: Cadence; url: string };
+
+interface DigestItem { e: EntryRow; date: string; summary: string; link: string }
+interface DigestSection<S> { source: S; feed: FeedRow; items: DigestItem[]; more: number; moreLink: string }
+
+/**
+ * Entries as they go into a digest: at most DIGEST_MAX_PER_FEED per feed (the most recent),
+ * then "N more on <site>"; past DIGEST_MAX_BYTES (Gmail clips long emails), summaries are left
+ * out, feed by feed from the one that takes the most room.
+ */
+function digestSections<S extends { feed: FeedRow; entries: EntryRow[] }>(config: Config, locale: Locale, sections: S[], summaryMax: number): DigestSection<S>[] {
+  const out = sections.map((s) => {
+    const shown = s.entries.slice(-config.digestMaxPerFeed);
+    return {
+      source: s,
+      feed: s.feed,
+      items: shown.map((e) => ({ e, date: formatDate(locale, config.timeZone, e.published_at), summary: truncate(e.summary, summaryMax), link: entryLink(e, s.feed) })),
+      more: s.entries.length - shown.length,
+      moreLink: s.feed.site_url ?? s.feed.url,
+    };
+  });
+  const weight = (i: DigestItem) => Buffer.byteLength(i.e.title) + 2 * Buffer.byteLength(i.link) + i.date.length + 200;
+  const summaries = (s: DigestSection<S>) => s.items.reduce((n, i) => n + Buffer.byteLength(i.summary), 0);
+  let size = out.reduce((n, s) => n + s.items.reduce((m, i) => m + weight(i), 0) + summaries(s) + 300, 2000);
+  for (const s of [...out].sort((a, b) => summaries(b) - summaries(a))) {
+    if (size <= config.digestMaxBytes) break;
+    size -= summaries(s);
+    for (const i of s.items) i.summary = '';
+  }
+  return out;
+}
+
+function noticeLines(config: Config, locale: Locale, n: DigestNotice | null): { text: string[]; html: string } {
+  if (!n) return { text: [], html: '' };
   const msg = messages(locale);
   const m = msg.mail;
-  const link = entryLink(entry, feed);
-  const date = formatDate(locale, config.timeZone, entry.published_at);
-  const summary = truncate(entry.summary, 3000);
-  const f = footer(config, locale, feed, subscriptionId);
-  const text = [entry.title, date, '', summary, '', `${msg.label(m.read)} ${link}`, '', f.text].filter((l, i) => l !== '' || i > 1).join('\n');
-  const html = htmlPage(locale, `<h1 style="font-size: 22px;"><a href="${esc(link)}">${esc(entry.title)}</a></h1>
-${date ? `<p style="color: #555;">${esc(date)}</p>` : ''}
-${htmlParagraphs(summary)}
-<p><a href="${esc(link)}">${esc(m.readOn(hostOf(link)))}</a></p>
-${f.html}`);
+  const line = n.kind === 'trial-ends' ? m.trialEnds(formatDate(locale, config.timeZone, n.at), msg.cadence[n.then]) : m.dailyNeedsPlan(msg.cadence[n.then]);
   return {
-    to,
-    fromName: fromName(config, locale, feed),
-    subject: truncate(headerText(entry.title || feed.title), 150),
-    text,
-    html,
-    headers: listHeaders(config, feed, subscriptionId),
+    text: [line, ...(n.url ? [`${msg.label(m.keepDaily)} ${n.url}`] : []), ''],
+    html: `<p style="background: #f3f1ea; padding: 0.6em 0.8em; font-size: 15px;">${esc(line)}${n.url ? ` <a href="${esc(n.url)}">${esc(m.keepDaily)}</a>` : ''}</p>`,
   };
 }
 
-export type DigestKind = 'burst' | Exclude<Cadence, 'immediate'>;
+function moreLine(locale: Locale, s: { more: number; moreLink: string }): { text: string[]; html: string } {
+  if (s.more <= 0) return { text: [], html: '' };
+  const label = messages(locale).mail.moreOn(s.more, hostOf(s.moreLink));
+  return { text: [`${label}: ${s.moreLink}`, ''], html: `<p><a href="${esc(s.moreLink)}">${esc(label)}</a></p>` };
+}
 
-export function renderDigestMail(config: Config, locale: Locale, feed: FeedRow, entries: EntryRow[], to: string, subscriptionId: number, kind: DigestKind): OutgoingMail {
+/** A digest with a single feed: it comes from that feed, as before. */
+export function renderDigestMail(
+  config: Config, locale: Locale, feed: FeedRow, entries: EntryRow[], to: string, subscriptionId: number, kind: Cadence,
+  extra: DigestNotice | null = null,
+): OutgoingMail {
   const m = messages(locale).mail;
   const n = entries.length;
-  const heading = kind === 'burst' ? m.digestHeading.burst(n) : m.digestHeading[kind];
+  const heading = m.digestHeading[kind];
   const f = footer(config, locale, feed, subscriptionId);
-  const blocks = entries.map((e) => ({
-    e,
-    date: formatDate(locale, config.timeZone, e.published_at),
-    summary: truncate(e.summary, 400),
-    link: entryLink(e, feed),
-  }));
+  const [section] = digestSections(config, locale, [{ feed, entries }], 400);
+  const note = noticeLines(config, locale, extra);
+  const more = moreLine(locale, section);
   const text = [
     `${heading} — ${feed.title}`,
     '',
-    ...blocks.flatMap((b) => [`* ${b.e.title}`, ...(b.date ? [`  ${b.date}`] : []), ...(b.summary ? [indent(b.summary)] : []), `  ${b.link}`, '']),
+    ...note.text,
+    ...section.items.flatMap((b) => [`* ${b.e.title}`, ...(b.date ? [`  ${b.date}`] : []), ...(b.summary ? [indent(b.summary)] : []), `  ${b.link}`, '']),
+    ...more.text,
     f.text,
   ].join('\n');
   const html = htmlPage(locale, `<h1 style="font-size: 22px;">${esc(heading)}</h1>
 <p style="color: #555;">${esc(feed.title)}</p>
-${blocks.map((b) => `<h2 style="font-size: 18px; margin-bottom: 0.2em;"><a href="${esc(b.link)}">${esc(b.e.title)}</a></h2>
+${note.html}
+${section.items.map((b) => `<h2 style="font-size: 18px; margin-bottom: 0.2em;"><a href="${esc(b.link)}">${esc(b.e.title)}</a></h2>
 ${b.date ? `<p style="color: #555; margin-top: 0;">${esc(b.date)}</p>` : ''}
 ${b.summary ? htmlParagraphs(b.summary) : ''}`).join('\n')}
+${more.html}
 ${f.html}`);
   return {
     to,
     fromName: fromName(config, locale, feed),
-    subject: kind === 'burst' ? `${m.count(n)} — ${truncate(headerText(feed.title), 100)}` : `${heading} (${m.count(n)}) — ${truncate(headerText(feed.title), 80)}`,
+    subject: `${heading} (${m.count(n)}) — ${truncate(headerText(feed.title), 80)}`,
     text,
     html,
     headers: listHeaders(config, feed, subscriptionId),
   };
 }
 
-export function stopDigestUrl(config: Config, subscriberId: number, cadence: Exclude<DigestKind, 'burst'>): string {
-  return `${config.baseUrl}/u/${cadence}/${signToken(config.secret, cadence === 'daily' ? 'stop-daily' : 'stop-weekly', subscriberId)}`;
+/** Stops every subscription of the reader: the one-click link of a digest gathering several feeds. */
+export function stopDigestUrl(config: Config, subscriberId: number): string {
+  return `${config.baseUrl}/u/digest/${signToken(config.secret, 'stop-digest', subscriberId)}`;
 }
 
 /** One digest gathering several feeds: a section per feed, each with its own unsubscribe link. */
 export function renderMergedDigestMail(
   config: Config, locale: Locale, sections: { subscriptionId: number; feed: FeedRow; entries: EntryRow[] }[],
-  to: string, subscriberId: number, kind: Exclude<DigestKind, 'burst'>,
+  to: string, subscriberId: number, kind: Cadence, extra: DigestNotice | null = null,
 ): OutgoingMail {
   const msg = messages(locale);
   const m = msg.mail;
   const n = sections.reduce((sum, s) => sum + s.entries.length, 0);
   const heading = m.digestHeading[kind];
-  const stop = stopDigestUrl(config, subscriberId, kind);
+  const stop = stopDigestUrl(config, subscriberId);
   const manage = `${config.baseUrl}/account?lang=${locale}`;
-  const blocks = sections.map((s) => ({
-    ...s,
-    unsub: unsubscribeUrl(config, s.subscriptionId),
-    items: s.entries.map((e) => ({ e, date: formatDate(locale, config.timeZone, e.published_at), summary: truncate(e.summary, 300), link: entryLink(e, s.feed) })),
-  }));
+  const note = noticeLines(config, locale, extra);
+  const blocks = digestSections(config, locale, sections, 300).map((s) => ({ ...s, unsub: unsubscribeUrl(config, s.source.subscriptionId), moreOn: moreLine(locale, s) }));
   const text = [
     heading,
     '',
+    ...note.text,
     ...blocks.flatMap((b) => [
       `== ${b.feed.title} ==`,
       '',
       ...b.items.flatMap((i) => [`* ${i.e.title}`, ...(i.date ? [`  ${i.date}`] : []), ...(i.summary ? [indent(i.summary)] : []), `  ${i.link}`, '']),
+      ...b.moreOn.text,
       `${msg.label(m.mergedUnsubscribeFeed)} ${b.unsub}`,
       '',
     ]),
     '-- ',
     m.mergedWhy(sections.length, kind),
-    `${msg.label(m.mergedStop(kind))} ${stop}`,
+    `${msg.label(m.mergedStop)} ${stop}`,
     `${msg.label(m.footerManage)} ${manage}`,
     m.footerNoTracking(config.serviceName),
   ].join('\n');
   const html = htmlPage(locale, `<h1 style="font-size: 22px;">${esc(heading)}</h1>
+${note.html}
 ${blocks.map((b) => `<h2 style="font-size: 20px; margin-top: 1.6em; border-bottom: 1px solid #ccc;">${esc(b.feed.title)}</h2>
 ${b.items.map((i) => `<h3 style="font-size: 17px; margin-bottom: 0.2em;"><a href="${esc(i.link)}">${esc(i.e.title)}</a></h3>
 ${i.date ? `<p style="color: #555; margin-top: 0;">${esc(i.date)}</p>` : ''}
 ${i.summary ? htmlParagraphs(i.summary) : ''}`).join('\n')}
+${b.moreOn.html}
 <p style="font-size: 14px;"><a href="${esc(b.unsub)}">${esc(m.mergedUnsubscribeFeed)}</a></p>`).join('\n')}
 <hr style="border: 0; border-top: 1px solid #ccc; margin-top: 2em;">
 <p style="font-size: 14px; color: #555;">${esc(m.mergedWhy(sections.length, kind))}<br>
-<a href="${esc(stop)}">${esc(m.mergedStop(kind))}</a> · <a href="${esc(manage)}">${esc(m.footerManage)}</a><br>
+<a href="${esc(stop)}">${esc(m.mergedStop)}</a> · <a href="${esc(manage)}">${esc(m.footerManage)}</a><br>
 ${esc(m.footerNoTracking(config.serviceName))}</p>`);
   const host = new URL(config.baseUrl).hostname;
   return {
@@ -191,8 +225,20 @@ ${esc(m.footerNoTracking(config.serviceName))}</p>`);
     headers: {
       'List-Unsubscribe': `<${stop}>`,
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-      'List-Id': `<digest-${kind}.${host}>`,
+      'List-Id': `<digest.${host}>`,
     },
+  };
+}
+
+/** A publisher has more subscribers than their plan sponsors (src/schedule.ts). */
+export function renderCeilingMail(config: Config, locale: Locale, to: string, p: { plan: string; subscribers: number; ceiling: number }): OutgoingMail {
+  const m = messages(locale).mail;
+  return {
+    to,
+    fromName: config.serviceName,
+    subject: m.ceilingSubject(config.serviceName),
+    text: m.ceilingBody({ ...p, service: config.serviceName, contact: config.contactEmail }),
+    headers: { 'Auto-Submitted': 'auto-generated' },
   };
 }
 
@@ -233,7 +279,7 @@ export interface ConfirmWelcome {
 }
 
 export function renderConfirmationMail(
-  config: Config, locale: Locale, feed: FeedRow, to: string, confirmUrl: string, cadence: Cadence, welcome: ConfirmWelcome | null = null,
+  config: Config, locale: Locale, feed: FeedRow, to: string, confirmUrl: string, schedule: string, welcome: ConfirmWelcome | null = null,
 ): OutgoingMail {
   const msg = messages(locale);
   const quoted = welcome ? `\n\n${msg.mail.welcomeFrom(welcome.name)}\n\n${welcome.text.trim().split('\n').map((l) => `  ${l}`.trimEnd()).join('\n')}` : '';
@@ -242,7 +288,7 @@ export function renderConfirmationMail(
     fromName: config.serviceName,
     subject: msg.mail.confirmSubject(hostOf(feed.url)),
     text: msg.mail.confirmBody({
-      feed: feed.title, url: feed.url, welcome: quoted, cadence: msg.cadence[cadence], link: confirmUrl, days: config.pendingTtlDays,
+      feed: feed.title, url: feed.url, welcome: quoted, cadence: schedule, link: confirmUrl, days: config.pendingTtlDays,
       service: config.serviceName, baseUrl: config.baseUrl, contact: config.contactEmail,
     }),
     headers: { 'Auto-Submitted': 'auto-generated' },

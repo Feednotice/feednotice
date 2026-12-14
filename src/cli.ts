@@ -10,7 +10,9 @@
 //   node src/cli.ts block feed|domain|address <value> [reason]   and unblock …, blocks (list)
 //   node src/cli.ts publisher plan <email|domain> free|pro|business [until YYYY-MM-DD]
 //   node src/cli.ts publishers           publishers with a verified domain or a paid plan
-//   node src/cli.ts reader plan <email> free|watch [until YYYY-MM-DD]   readers' paid plan
+//   node src/cli.ts reader plan <email> free|daily|watch [until YYYY-MM-DD]   readers' paid plan
+//   node src/cli.ts feed sponsor <feed url> on|off   daily digests for all its readers (sponsored)
+//   node src/cli.ts feeds sponsored                  the sponsored feeds
 //
 // Configuration comes from environment variables (the .env file, loaded by Docker Compose).
 // Outside Docker, a .env file at the project root is read too.
@@ -29,8 +31,9 @@ import { parseBounce } from './mail/bounce.ts';
 import { createMailer, recipientTagger } from './mail/mailer.ts';
 import { flushSends } from './mail/quota.ts';
 import { statsText } from './ops.ts';
-import { findPublisher, listPublishers, PLANS, setPlan, type Plan } from './publishers.ts';
+import { findPublisher, listPublishers, PLANS, publisherFeedIds, setPlan, type Plan } from './publishers.ts';
 import { purge } from './purge.ts';
+import { rescheduleFeed } from './schedule.ts';
 import { findReader, READER_PLANS, setReaderPlan, type ReaderPlan } from './watch.ts';
 import { handleMailEvent } from './subscriptions.ts';
 import { createServer } from './web/server.ts';
@@ -116,6 +119,8 @@ async function main(): Promise<void> {
         break;
       }
       setPlan(ctx, publisher.id, plan as Plan, end);
+      // Their readers may now get daily digests, or no longer: looked at again on the next round.
+      for (const feedId of publisherFeedIds(ctx, publisher.id)) rescheduleFeed(ctx, feedId);
       console.log(`publisher ${publisher.id}: ${plan}${plan !== 'free' ? (end ? ` until ${until}` : ', no end date') : ''}`);
       break;
     }
@@ -123,7 +128,7 @@ async function main(): Promise<void> {
       const [sub, who, plan, until] = process.argv.slice(3);
       const end = until ? Date.parse(`${until}T23:59:59Z`) : null;
       if (sub !== 'plan' || !who || !(READER_PLANS as readonly string[]).includes(plan ?? '') || (until && !/^\d{4}-\d{2}-\d{2}$/.test(until)) || Number.isNaN(end)) {
-        console.error('Usage: reader plan <email> free|watch [until YYYY-MM-DD]');
+        console.error('Usage: reader plan <email> free|daily|watch [until YYYY-MM-DD]');
         process.exitCode = 2;
         break;
       }
@@ -135,6 +140,35 @@ async function main(): Promise<void> {
       }
       setReaderPlan(ctx, reader.id, plan as ReaderPlan, end);
       console.log(`subscriber ${reader.id}: ${plan}${plan !== 'free' ? (end ? ` until ${until}` : ', no end date') : ''}`);
+      break;
+    }
+    case 'feed': {
+      const [sub, url, state] = process.argv.slice(3);
+      if (sub !== 'sponsor' || !url || !['on', 'off'].includes(state ?? '')) {
+        console.error('Usage: feed sponsor <feed url> on|off');
+        process.exitCode = 2;
+        break;
+      }
+      const feed = ctx.db.prepare('SELECT id FROM feeds WHERE url = ?').get(url) as { id: number } | undefined;
+      if (!feed) {
+        console.error('No feed with this address (it must be followed by someone; use the address shown in "stats").');
+        process.exitCode = 1;
+        break;
+      }
+      ctx.db.prepare('UPDATE feeds SET sponsored = ? WHERE id = ?').run(state === 'on' ? 1 : 0, feed.id);
+      rescheduleFeed(ctx, feed.id);
+      console.log(`feed ${feed.id}: ${state === 'on' ? 'sponsored' : 'not sponsored'}`);
+      break;
+    }
+    case 'feeds': {
+      if (process.argv[3] !== 'sponsored') {
+        console.error('Usage: feeds sponsored');
+        process.exitCode = 2;
+        break;
+      }
+      for (const f of ctx.db.prepare('SELECT id, url, title FROM feeds WHERE sponsored = 1 ORDER BY id').all() as { id: number; url: string; title: string }[]) {
+        console.log(`${f.id}\t${f.url}\t${f.title}`);
+      }
       break;
     }
     case 'publishers': {

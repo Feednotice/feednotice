@@ -2,6 +2,7 @@
 
 import type { FetchErrorCode } from '../feed/fetch.ts';
 import type { FeedParseErrorCode } from '../feed/parse.ts';
+import type { Cadence } from '../model.ts';
 
 export type FeedErrorCode = FetchErrorCode | FeedParseErrorCode | 'unexpected' | 'no-feed-found' | 'several-feeds' | 'blocked';
 
@@ -60,9 +61,9 @@ export const en = {
 
   // Cadences and weekdays
   cadence: {
-    immediate: 'one email per new item',
     daily: 'a daily digest',
     weekly: 'a weekly digest',
+    monthly: 'a monthly digest',
   },
   weekdays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
   onWeekday: (day: string) => `on ${day}`,
@@ -119,6 +120,10 @@ export const en = {
   privacyLink: 'what we do with it',
   subscribeTerms: 'By subscribing, you accept the',
   termsLink: 'terms of use',
+  digestPromise: (trialDays: number, free: string | null) =>
+    free === null ? 'One email gathers the updates of all the feeds you follow; you choose how often in "My subscriptions".'
+      : `One email gathers the updates of all the feeds you follow: ${trialDays > 0 ? `every day for your first ${trialDays} days, then ` : ''}${free}, or daily with a paid plan. You can change it in "My subscriptions".`,
+  scheduleUntil: (now: string, until: string, then: string) => `${now} until ${until}, then ${then}`,
 
   // Errors
   feedErrorTitle: 'Feed not readable',
@@ -132,7 +137,6 @@ export const en = {
     `${service} accepts Atom and RSS feeds. Check the address: it often ends with .xml, /feed, /rss or /atom.`,
   invalidFeedUrl: 'The feed address is not valid.',
   invalidEmail: "This email address doesn't look valid.",
-  chooseCadence: 'Choose how often.',
   tooManyTitle: 'Too many requests',
   tooManyText: 'Please try again in an hour.',
   errorTitle: 'Error',
@@ -174,12 +178,11 @@ export const en = {
   unsubscribedNote: 'A mistake? Just subscribe again from the original website.',
 
   // Stopping a merged digest
-  stopDigestTitle: (kind: 'daily' | 'weekly'): string => (kind === 'daily' ? 'Stop the daily digest' : 'Stop the weekly digest'),
-  stopDigestText: (kind: 'daily' | 'weekly', n: number) =>
-    `Stop the ${kind} digest? It gathers ${n === 1 ? '1 feed' : `${n} feeds`}:`,
+  stopDigestTitle: 'Stop your digest',
+  stopDigestText: (n: number) => `Stop your digest? It gathers ${n === 1 ? '1 feed' : `${n} feeds`}:`,
   stopDigestButton: 'Stop this digest',
-  stopDigestOther: 'Your other subscriptions are not affected. To stop only one feed, use the link under it in the email, or:',
-  stoppedDigestText: 'You will no longer receive this digest. If it held your last subscriptions, your address has been erased.',
+  stopDigestOther: 'To stop only one feed, use the link under it in the email, or:',
+  stoppedDigestText: 'You will no longer receive this digest: your subscriptions are stopped and your address is erased.',
 
   // Account
   accountTitle: 'My subscriptions',
@@ -190,15 +193,8 @@ export const en = {
   accountAddress: (email: string) => `Address: ${email}`,
   accountNone: 'No subscriptions.',
   accountColFeed: 'Feed',
-  accountColCadence: 'How often',
-  accountColWhen: 'When',
   accountPending: 'awaiting confirmation',
-  accountAsPublished: 'as soon as published',
-  accountChange: 'Change',
   accountStop: 'Stop',
-  accountCadenceAria: (feed: string) => `How often for ${feed}`,
-  accountHourAria: (feed: string) => `Digest time for ${feed}`,
-  accountDayAria: (feed: string) => `Digest day for ${feed}`,
   watchPlanName: 'Watch',
   accountPlan: (plan: string) => `${plan} plan`,
   accountWatchHeading: 'Filters and pauses',
@@ -225,6 +221,15 @@ export const en = {
   accountDeleteButton: 'Stop everything and erase my address',
   accountErasedTitle: 'Address erased',
   accountErasedText: 'All your subscriptions are stopped and your address is erased.',
+  accountDigestHeading: 'Your digest',
+  accountDigestNow: (schedule: string) => `You get ${schedule}, gathering all your feeds.`,
+  accountDailyNeedsPlan: (then: string) => `Daily digests come with a paid plan: until then, you get ${then}.`,
+  accountHourLabel: 'Time',
+  accountDayLabel: 'Day of the weekly digest',
+  accountMonthlyNote: 'A monthly digest comes on the first day of each month.',
+  accountDigestSave: 'Save',
+  accountPlansLink: 'See the plans',
+  dailyPlanName: 'Daily',
 
   // Publishers
   publishersTitle: 'Publishers',
@@ -253,7 +258,7 @@ export const en = {
 
 
   // Publisher space
-  cadenceShort: { immediate: 'Per item', daily: 'Daily', weekly: 'Weekly' },
+  cadenceShort: { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' },
   planNames: { free: 'Free', pro: 'Pro', business: 'Business' },
   publisherSignInHeading: 'Publisher space',
   publisherSignInText: 'Verify your domain to show your name and a welcome text on the subscribe page of your feeds, and see how many people follow them. No password: we email you a link.',
@@ -475,20 +480,33 @@ export const en = {
   // Emails
   mail: {
     via: (feed: string, service: string) => `${feed} via ${service}`,
-    read: 'Read',
-    readOn: (host: string) => `Read on ${host}`,
     footerWhy: (feed: string, url: string) => `You receive this email because this address is subscribed to the updates of "${feed}" (${url}).`,
     footerWhyShort: (feed: string) => `You receive this email because this address is subscribed to the updates of "${feed}".`,
     footerUnsubscribe: 'Unsubscribe in one click',
     footerManage: 'Manage your subscriptions',
     footerNoTracking: (service: string) => `${service} tracks neither the opening of its emails nor the clicks on their links.`,
-    digestHeading: { daily: "Today's updates", weekly: "This week's updates", burst: (n: number) => `${n} updates at once` },
+    digestHeading: { daily: "Today's updates", weekly: "This week's updates", monthly: "This month's updates" },
     count: (n: number) => (n === 1 ? '1 update' : `${n} updates`),
-    mergedSubject: (kind: 'daily' | 'weekly', n: number, feeds: number) =>
+    mergedSubject: (kind: Cadence, n: number, feeds: number) =>
       `Your ${kind} digest: ${n === 1 ? '1 update' : `${n} updates`} from ${feeds} feeds`,
     mergedUnsubscribeFeed: 'Unsubscribe from this feed',
-    mergedWhy: (feeds: number, kind: 'daily' | 'weekly') => `You receive this ${kind} digest because this address is subscribed to these ${feeds} feeds.`,
-    mergedStop: (kind: 'daily' | 'weekly') => `Stop this ${kind} digest`,
+    mergedWhy: (feeds: number, kind: Cadence) => `You receive this ${kind} digest because this address is subscribed to these ${feeds} feeds.`,
+    mergedStop: 'Stop this digest (all these feeds)',
+    moreOn: (n: number, host: string) => `${n} more on ${host}`,
+    trialEnds: (date: string, then: string) => `Your free daily digests end on ${date}; after that, you will get ${then}.`,
+    dailyNeedsPlan: (then: string) => `You asked for daily digests: they come with a paid plan, so you get ${then}.`,
+    keepDaily: 'Get daily digests',
+    ceilingSubject: (service: string) => `Your ${service} plan and your number of subscribers`,
+    ceilingBody: (p: { plan: string; subscribers: number; ceiling: number; service: string; contact: string }) => `Hello,
+
+Your feeds now have ${p.subscribers} subscribers. Your ${p.plan} plan offers daily digests to
+your first ${p.ceiling} subscribers; the others now get your updates as their own plan allows
+(a weekly digest for most). Everyone still receives every item.
+
+To offer daily digests to all your subscribers, write to ${p.contact}.
+
+--
+${p.service}`,
     removedSubject: (feed: string) => `"${feed}" is no longer available`,
     removedBody: (p: { feed: string; url: string; service: string; contact: string }) => `Hello,
 
