@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import type { Locale } from './i18n/index.ts';
 import { isLocale } from './i18n/index.ts';
+import type { Cadence } from './model.ts';
 
 export interface Config {
   port: number;
@@ -65,8 +66,21 @@ export interface Config {
   /** Weekly digest day: 1 = Monday … 7 = Sunday. */
   digestWeekday: number;
   timeZone: string;
-  /** Above this, new entries from one read go out in a single email. */
-  burstLimit: number;
+  /**
+   * What a reader without a paid plan gets when they ask for daily digests, once their trial is
+   * over: 'weekly' (default) or 'monthly'; 'daily' gives daily digests to everyone.
+   */
+  freeCadence: Cadence;
+  /** New readers get daily digests for this many days (0 = no trial). */
+  trialDays: number;
+  /** Entries per feed in one digest; beyond, a link to the feed's website. */
+  digestMaxPerFeed: number;
+  /** Past this size (bytes, roughly), summaries are left out, longest feed first. */
+  digestMaxBytes: number;
+  /** Subscribers a publisher plan sponsors (daily digests for their readers); 0 = no ceiling. */
+  sponsorCeiling: Record<'pro' | 'business', number>;
+  /** Where readers can get a paid plan; shown in digests and on the account page (empty = none). */
+  upgradeUrl: string;
   /** Shared secret for /hooks/* (bounces from the MTA container, provider webhooks). */
   webhookSecret: string;
   /** Operator's address for the daily report and alerts (empty = none). */
@@ -143,7 +157,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     digestHour: int(env.DIGEST_HOUR, 7),
     digestWeekday: int(env.DIGEST_WEEKDAY, 1),
     timeZone: env.TIME_ZONE ?? 'Europe/Paris',
-    burstLimit: int(env.BURST_LIMIT, 5),
+    freeCadence: env.FREE_CADENCE === 'daily' || env.FREE_CADENCE === 'monthly' ? env.FREE_CADENCE : 'weekly',
+    trialDays: int(env.TRIAL_DAYS, 30),
+    digestMaxPerFeed: Math.max(1, int(env.DIGEST_MAX_PER_FEED, 10)),
+    digestMaxBytes: Math.max(10_000, int(env.DIGEST_MAX_BYTES, 80_000)),
+    sponsorCeiling: { pro: int(env.SPONSOR_CEILING_PRO, 10_000), business: int(env.SPONSOR_CEILING_BUSINESS, 0) },
+    upgradeUrl: env.UPGRADE_URL ?? '',
     webhookSecret: env.WEBHOOK_SECRET ?? '',
     opsEmail: env.OPS_EMAIL ?? '',
     opsReportHour: int(env.OPS_REPORT_HOUR, 8),

@@ -1,6 +1,7 @@
-// The readers' paid plan ("watch"), set by the operator: keyword filters and pauses, per
-// subscription. Without the plan, or once it ends, every entry is sent as before; the settings
-// stay for a renewal. There is no price in this code.
+// Keyword filters and pauses, per subscription: the readers' "watch" plan, set by the operator
+// (it also gives daily digests, like the "daily" plan: src/schedule.ts). Without the plan, or
+// once it ends, every entry is sent as before; the settings stay for a renewal. There is no
+// price in this code.
 //
 // Filters look at an entry's title and summary, ignoring case and accents, and match whole
 // words or phrases: "vote" matches "Vote tonight" but not "devoted". An entry is sent if it
@@ -11,10 +12,10 @@
 import type { Ctx } from './context.ts';
 import { stmt } from './db.ts';
 import type { SubscriberRow, SubscriptionRow } from './model.ts';
+import { rescheduleReader, type ReaderPlan } from './schedule.ts';
 import { normalizeEmail } from './subscriptions.ts';
 
-export type ReaderPlan = SubscriberRow['plan'];
-export const READER_PLANS: readonly ReaderPlan[] = ['free', 'watch'];
+export { READER_PLANS, type ReaderPlan } from './schedule.ts';
 /** Subscriptions with filters, per reader. */
 export const MAX_FILTERED = 50;
 export const WORDS_MAX = 300;
@@ -30,6 +31,7 @@ export function findReader(ctx: Ctx, email: string): SubscriberRow | null {
 
 export function setReaderPlan(ctx: Ctx, subscriberId: number, plan: ReaderPlan, until: number | null): void {
   ctx.db.prepare('UPDATE subscribers SET plan = ?, plan_until = ? WHERE id = ?').run(plan, plan === 'free' ? null : until, subscriberId);
+  rescheduleReader(ctx, subscriberId);
 }
 
 /** Lower case, without accents: "Élection" and "election" are the same word. */

@@ -1,6 +1,7 @@
 // Deutsche Texte.
 
 import type { FeedErrorCode, Messages } from './en.ts';
+import type { Cadence } from '../model.ts';
 
 const feedErrors: Record<FeedErrorCode, string> = {
   'invalid-url': 'Diese Adresse ist ungültig.',
@@ -25,7 +26,7 @@ const feedErrors: Record<FeedErrorCode, string> = {
 
 const posts = (n: number) => (n === 1 ? '1 neuer Beitrag' : `${n} neue Beiträge`);
 const feedCount = (n: number) => (n === 1 ? '1 Feed' : `${n} Feeds`);
-const digestAdj = (kind: 'daily' | 'weekly') => (kind === 'daily' ? 'tägliche' : 'wöchentliche');
+const digestAdj = (kind: Cadence) => ({ daily: 'tägliche', weekly: 'wöchentliche', monthly: 'monatliche' })[kind];
 
 export const de: Messages = {
   langName: 'Deutsch',
@@ -35,9 +36,9 @@ export const de: Messages = {
   languageSwitch: 'Sprache',
 
   cadence: {
-    immediate: 'eine E-Mail pro neuem Beitrag',
     daily: 'eine tägliche Zusammenfassung',
     weekly: 'eine wöchentliche Zusammenfassung',
+    monthly: 'eine monatliche Zusammenfassung',
   },
   weekdays: ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'],
   onWeekday: (day) => `am ${day}`,
@@ -92,6 +93,10 @@ export const de: Messages = {
   privacyLink: 'was wir damit tun',
   subscribeTerms: 'Mit dem Abonnieren akzeptieren Sie die',
   termsLink: 'Nutzungsbedingungen',
+  digestPromise: (trialDays, free) =>
+    free === null ? 'Eine einzige E-Mail fasst die neuen Beiträge aller Feeds zusammen, denen Sie folgen; wie oft, wählen Sie unter „Meine Abonnements“.'
+      : `Eine einzige E-Mail fasst die neuen Beiträge aller Feeds zusammen, denen Sie folgen: ${trialDays > 0 ? `in den ersten ${trialDays} Tagen täglich, dann ` : ''}${free}, oder täglich mit einem kostenpflichtigen Tarif. Sie können das unter „Meine Abonnements“ ändern.`,
+  scheduleUntil: (now, until, then) => `${now} bis zum ${until}, dann ${then}`,
 
   feedErrorTitle: 'Feed nicht lesbar',
   feedErrorHeading: 'Dieser Feed kann nicht gelesen werden',
@@ -104,7 +109,6 @@ export const de: Messages = {
     `${service} akzeptiert Atom- und RSS-Feeds. Prüfen Sie die Adresse: Oft endet sie auf .xml, /feed, /rss oder /atom.`,
   invalidFeedUrl: 'Die Adresse des Feeds ist ungültig.',
   invalidEmail: 'Diese E-Mail-Adresse scheint ungültig zu sein.',
-  chooseCadence: 'Wählen Sie die Häufigkeit.',
   tooManyTitle: 'Zu viele Anfragen',
   tooManyText: 'Bitte versuchen Sie es in einer Stunde erneut.',
   errorTitle: 'Fehler',
@@ -142,12 +146,11 @@ export const de: Messages = {
   unsubscribedText: 'Sie erhalten für diesen Feed nichts mehr. Wenn es Ihr letztes Abonnement war, wurde Ihre Adresse gelöscht.',
   unsubscribedNote: 'Ein Versehen? Abonnieren Sie einfach erneut über die ursprüngliche Website.',
 
-  stopDigestTitle: (kind) => (kind === 'daily' ? 'Tägliche Zusammenfassung abbestellen' : 'Wöchentliche Zusammenfassung abbestellen'),
-  stopDigestText: (kind, n) =>
-    `Die ${digestAdj(kind)} Zusammenfassung abbestellen? Sie umfasst ${feedCount(n)}:`,
+  stopDigestTitle: 'Ihre Zusammenfassung abbestellen',
+  stopDigestText: (n) => `Ihre Zusammenfassung abbestellen? Sie umfasst ${feedCount(n)}:`,
   stopDigestButton: 'Diese Zusammenfassung abbestellen',
-  stopDigestOther: 'Ihre anderen Abonnements bleiben unverändert. Um nur einen Feed abzubestellen, verwenden Sie den Link unter diesem Feed in der E-Mail oder:',
-  stoppedDigestText: 'Sie erhalten diese Zusammenfassung nicht mehr. Wenn sie Ihre letzten Abonnements enthielt, wurde Ihre Adresse gelöscht.',
+  stopDigestOther: 'Um nur einen Feed abzubestellen, verwenden Sie den Link unter diesem Feed in der E-Mail oder:',
+  stoppedDigestText: 'Sie erhalten diese Zusammenfassung nicht mehr: Ihre Abonnements sind beendet und Ihre Adresse ist gelöscht.',
 
   accountTitle: 'Meine Abonnements',
   accountRequestText: 'Kein Passwort: Geben Sie Ihre Adresse ein, und Sie erhalten einen 24 Stunden gültigen Link, der Ihre Abonnements öffnet.',
@@ -157,15 +160,8 @@ export const de: Messages = {
   accountAddress: (email) => `Adresse: ${email}`,
   accountNone: 'Keine Abonnements.',
   accountColFeed: 'Feed',
-  accountColCadence: 'Häufigkeit',
-  accountColWhen: 'Wann',
   accountPending: 'Bestätigung ausstehend',
-  accountAsPublished: 'sofort nach Erscheinen',
-  accountChange: 'Ändern',
   accountStop: 'Beenden',
-  accountCadenceAria: (feed) => `Häufigkeit für ${feed}`,
-  accountHourAria: (feed) => `Uhrzeit der Zusammenfassung für ${feed}`,
-  accountDayAria: (feed) => `Wochentag der Zusammenfassung für ${feed}`,
   watchPlanName: 'Watch',
   accountPlan: (plan) => `Tarif ${plan}`,
   accountWatchHeading: 'Filter und Pausen',
@@ -192,6 +188,15 @@ export const de: Messages = {
   accountDeleteButton: 'Alles beenden und meine Adresse löschen',
   accountErasedTitle: 'Adresse gelöscht',
   accountErasedText: 'Alle Ihre Abonnements sind beendet und Ihre Adresse ist gelöscht.',
+  accountDigestHeading: 'Ihre Zusammenfassung',
+  accountDigestNow: (schedule) => `Sie erhalten ${schedule}, die alle Ihre Feeds umfasst.`,
+  accountDailyNeedsPlan: (then) => `Die tägliche Zusammenfassung gehört zu einem kostenpflichtigen Tarif: bis dahin erhalten Sie ${then}.`,
+  accountHourLabel: 'Uhrzeit',
+  accountDayLabel: 'Tag der wöchentlichen Zusammenfassung',
+  accountMonthlyNote: 'Eine monatliche Zusammenfassung kommt am ersten Tag jedes Monats.',
+  accountDigestSave: 'Speichern',
+  accountPlansLink: 'Die Tarife ansehen',
+  dailyPlanName: 'Täglich',
 
   publishersTitle: 'Herausgeber',
   publishersHeading: 'Bieten Sie Ihre neuen Beiträge per E-Mail an',
@@ -217,7 +222,7 @@ export const de: Messages = {
     `Unterstützung für ETag- oder Last-Modified-Header: ${service} ruft Ihren Feed etwa alle ${minutes} Minuten ab, einmal, unabhängig von der Zahl der Abonnenten.`,
   ],
 
-  cadenceShort: { immediate: 'Pro Beitrag', daily: 'Täglich', weekly: 'Wöchentlich' },
+  cadenceShort: { daily: 'Täglich', weekly: 'Wöchentlich', monthly: 'Monatlich' },
   planNames: { free: 'Kostenlos', pro: 'Pro', business: 'Business' },
   publisherSignInHeading: 'Bereich für Herausgeber',
   publisherSignInText: 'Verifizieren Sie Ihre Domain, um Ihren Namen und einen Begrüßungstext auf der Abo-Seite Ihrer Feeds anzuzeigen und zu sehen, wie viele Personen ihnen folgen. Kein Passwort: Wir senden Ihnen einen Link per E-Mail.',
@@ -436,20 +441,34 @@ export const de: Messages = {
 
   mail: {
     via: (feed, service) => `${feed} über ${service}`,
-    read: 'Lesen',
-    readOn: (host) => `Auf ${host} lesen`,
     footerWhy: (feed, url) => `Sie erhalten diese E-Mail, weil diese Adresse die neuen Beiträge von „${feed}“ (${url}) abonniert hat.`,
     footerWhyShort: (feed) => `Sie erhalten diese E-Mail, weil diese Adresse die neuen Beiträge von „${feed}“ abonniert hat.`,
     footerUnsubscribe: 'Mit einem Klick abbestellen',
     footerManage: 'Ihre Abonnements verwalten',
     footerNoTracking: (service) => `${service} erfasst weder das Öffnen seiner E-Mails noch Klicks auf deren Links.`,
-    digestHeading: { daily: 'Neu von heute', weekly: 'Neu in dieser Woche', burst: (n) => `${posts(n)} auf einmal` },
+    digestHeading: { daily: 'Neu von heute', weekly: 'Neu in dieser Woche', monthly: 'Neu in diesem Monat' },
     count: (n) => posts(n),
     mergedSubject: (kind, n, feeds) =>
       `Ihre ${digestAdj(kind)} Zusammenfassung: ${posts(n)} aus ${feedCount(feeds)}`,
     mergedUnsubscribeFeed: 'Diesen Feed abbestellen',
     mergedWhy: (feeds, kind) => `Sie erhalten diese ${digestAdj(kind)} Zusammenfassung, weil diese Adresse ${feeds === 1 ? 'diesen Feed' : `diese ${feeds} Feeds`} abonniert hat.`,
-    mergedStop: (kind) => `Diese ${digestAdj(kind)} Zusammenfassung abbestellen`,
+    mergedStop: 'Diese Zusammenfassung abbestellen (alle diese Feeds)',
+    moreOn: (n, host) => `${n} weitere auf ${host}`,
+    trialEnds: (date, then) => `Ihre kostenlosen täglichen Zusammenfassungen enden am ${date}; danach erhalten Sie ${then}.`,
+    dailyNeedsPlan: (then) => `Sie haben eine tägliche Zusammenfassung gewählt: Sie gehört zu einem kostenpflichtigen Tarif, daher erhalten Sie ${then}.`,
+    keepDaily: 'Tägliche Zusammenfassungen erhalten',
+    ceilingSubject: (service) => `Ihr ${service}-Tarif und Ihre Zahl an Abonnenten`,
+    ceilingBody: (p) => `Guten Tag,
+
+Ihre Feeds haben jetzt ${p.subscribers} Abonnenten. Ihr Tarif ${p.plan} bietet Ihren ersten
+${p.ceiling} Abonnenten eine tägliche Zusammenfassung; die anderen erhalten Ihre Beiträge nun so,
+wie es ihr eigener Tarif vorsieht (meist eine wöchentliche Zusammenfassung). Alle erhalten
+weiterhin jeden Beitrag.
+
+Um allen Ihren Abonnenten eine tägliche Zusammenfassung anzubieten, schreiben Sie an ${p.contact}.
+
+--
+${p.service}`,
     removedSubject: (feed) => `„${feed}“ ist nicht mehr verfügbar`,
     removedBody: (p) => `Guten Tag,
 

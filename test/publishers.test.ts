@@ -95,7 +95,7 @@ describe('branding and counts', () => {
     assert.match(html, /<p>Les décisions de votre commune\.<\/p>\n<p>Sans publicité\.<\/p>/);
   });
 
-  it('counts confirmed subscriptions per cadence on the verified domains only', async () => {
+  it("counts confirmed subscriptions by their readers' cadence, on the verified domains only", async () => {
     const ctx = makeCtx();
     const pub = openPublisher(ctx, 'p@example.org', 'en');
     addDomain(ctx, pub.id, 'example.org');
@@ -104,12 +104,12 @@ describe('branding and counts', () => {
     const { db } = ctx;
     db.prepare("INSERT INTO feeds (url, title, created_at) VALUES ('https://blog.example.org/feed', 'Blog', 0), ('https://other.example.net/feed', 'Other', 0)").run();
     for (let i = 0; i < 7; i++) {
-      db.prepare('INSERT INTO subscribers (email, created_at) VALUES (?, 0)').run(`r${i}@x.example`);
-      db.prepare('INSERT INTO subscriptions (subscriber_id, feed_id, cadence, status, created_at) VALUES (?, 1, ?, ?, 0)')
-        .run(i + 1, i < 5 ? 'immediate' : 'weekly', i === 6 ? 'pending' : 'active');
+      db.prepare('INSERT INTO subscribers (email, created_at, cadence) VALUES (?, 0, ?)').run(`r${i}@x.example`, i < 5 ? 'daily' : 'weekly');
+      db.prepare("INSERT INTO subscriptions (subscriber_id, feed_id, cadence, status, created_at) VALUES (?, 1, 'daily', ?, 0)")
+        .run(i + 1, i === 6 ? 'pending' : 'active');
       db.prepare("INSERT INTO subscriptions (subscriber_id, feed_id, cadence, status, created_at) VALUES (?, 2, 'daily', 'active', 0)").run(i + 1);
     }
-    assert.deepEqual(publisherStats(ctx, pub.id), [{ feedId: 1, title: 'Blog', url: 'https://blog.example.org/feed', immediate: 5, daily: 0, weekly: 1, total: 6 }]);
+    assert.deepEqual(publisherStats(ctx, pub.id), [{ feedId: 1, title: 'Blog', url: 'https://blog.example.org/feed', daily: 5, weekly: 1, monthly: 0, total: 6 }]);
   });
 });
 
@@ -184,8 +184,8 @@ describe('publisher space over HTTP', () => {
     assert.match(fr, /moins de 5/);
     // Six subscribers: the total shows, but not a breakdown that would give away the lone daily one.
     for (let i = 2; i <= 7; i++) {
-      ctx.db.prepare('INSERT INTO subscribers (email, created_at) VALUES (?, 0)').run(`r${i}@x.example`);
-      ctx.db.prepare("INSERT INTO subscriptions (subscriber_id, feed_id, cadence, status, created_at) VALUES (?, 1, 'immediate', 'active', 0)").run(i);
+      ctx.db.prepare("INSERT INTO subscribers (email, created_at, cadence) VALUES (?, 0, 'weekly')").run(`r${i}@x.example`);
+      ctx.db.prepare("INSERT INTO subscriptions (subscriber_id, feed_id, cadence, status, created_at) VALUES (?, 1, 'daily', 'active', 0)").run(i);
     }
     const more = await (await fetch(site + spacePath)).text();
     assert.match(more, /<td>—<\/td><td>—<\/td><td>—<\/td><td><strong>7<\/strong><\/td>/);

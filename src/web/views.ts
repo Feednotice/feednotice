@@ -220,11 +220,10 @@ export interface PublisherBranding {
 
 export function subscribePage(
   p: Page, feedUrl: string, feed: ParsedFeed,
-  opts: { email?: string; cadence?: string; error?: string; publisher?: PublisherBranding | null } = {},
+  opts: { email?: string; error?: string; publisher?: PublisherBranding | null } = {},
 ): string {
   const { m, config, locale } = p;
   const entries = latestEntries(feed, 3);
-  const cadence = (CADENCES as string[]).includes(opts.cadence ?? '') ? (opts.cadence as Cadence) : 'immediate';
   const pub = opts.publisher;
   return layout(p, m.subscribeTitle(feed.title), `
 <h1>${esc(feed.title)}</h1>
@@ -247,10 +246,7 @@ ${opts.error ? `<p class="error" role="alert">${esc(opts.error)}</p>` : ''}
 ${langInput(p)}
 <label for="email">${esc(m.emailLabel)}</label>
 <input id="email" name="email" type="email" autocomplete="email" required value="${esc(opts.email)}">
-<fieldset>
-<legend>${esc(m.cadenceLegend)}</legend>
-${CADENCES.map((c) => `<div><input type="radio" id="c-${c}" name="cadence" value="${c}"${c === cadence ? ' checked' : ''}> <label for="c-${c}">${esc(capitalize(m.cadence[c]))}</label></div>`).join('\n')}
-</fieldset>
+<p class="muted">${esc(m.digestPromise(config.trialDays, config.freeCadence === 'daily' ? null : m.cadence[config.freeCadence]))}</p>
 <button type="submit">${esc(m.subscribeButton)}</button>
 </form>
 <p class="muted">${esc(m.subscribeNotice(config.pendingTtlDays))} <a href="${esc(withLang('/privacy', locale))}">${esc(m.privacyLink)}</a>.
@@ -284,11 +280,11 @@ export function checkMailboxPage(p: Page): string {
 <p class="muted">${esc(m.checkMailboxNote)}</p>`);
 }
 
-export function confirmPage(p: Page, action: string, feedTitle: string, cadence: Cadence): string {
+export function confirmPage(p: Page, action: string, feedTitle: string, schedule: string): string {
   const { m } = p;
   return layout(p, m.confirmTitle, `
 <h1>${esc(m.confirmHeading)}</h1>
-<p>${esc(m.confirmText(feedTitle, m.cadence[cadence]))}</p>
+<p>${esc(m.confirmText(feedTitle, schedule))}</p>
 <form action="${esc(action)}" method="post">${langInput(p)}<button type="submit">${esc(m.confirmButton)}</button></form>
 <p class="muted">${esc(m.confirmNote)}</p>`);
 }
@@ -310,11 +306,11 @@ export function unsubscribePage(p: Page, action: string, feedTitle: string): str
 <form action="${esc(action)}" method="post">${langInput(p)}<button type="submit">${esc(m.unsubscribeButton)}</button></form>`);
 }
 
-export function stopDigestPage(p: Page, action: string, kind: 'daily' | 'weekly', feeds: string[]): string {
+export function stopDigestPage(p: Page, action: string, feeds: string[]): string {
   const { m } = p;
-  return layout(p, m.stopDigestTitle(kind), `
-<h1>${esc(m.stopDigestTitle(kind))}</h1>
-<p>${esc(m.stopDigestText(kind, feeds.length))}</p>
+  return layout(p, m.stopDigestTitle, `
+<h1>${esc(m.stopDigestTitle)}</h1>
+<p>${esc(m.stopDigestText(feeds.length))}</p>
 <ul>${feeds.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
 <form action="${esc(action)}" method="post">${langInput(p)}<button type="submit">${esc(m.stopDigestButton)}</button></form>
 <p class="muted">${esc(m.stopDigestOther)} <a href="${esc(withLang('/account', p.locale))}">${esc(m.nav.account)}</a>.</p>`);
@@ -360,12 +356,25 @@ export function accountLinkSentPage(p: Page): string {
 <p>${esc(p.m.accountSentText)}</p>`);
 }
 
-/** The reader's paid plan, as the account page needs it. */
+/** The reader's digest settings, as the account page shows them. */
+export interface AccountDigest {
+  cadence: Cadence;
+  hour: number;
+  weekday: number;
+  /** What they get, in words (src/schedule.ts). */
+  description: string;
+  /** They asked for daily digests, which their plan does not give. */
+  needsPlan: boolean;
+  upgradeUrl: string;
+}
+
+/** The reader's paid plan and digest, as the account page needs them. */
 export interface AccountExtras {
   now: number;
   watch: boolean;
   planUntil: number | null;
   result: string | null;
+  digest?: AccountDigest;
 }
 
 export function accountPage(
@@ -389,16 +398,12 @@ export function accountPage(
 <h1>${esc(m.accountTitle)}</h1>
 <p class="muted">${esc(m.accountAddress(email))}${extras.watch ? ` · ${esc(m.accountPlan(m.watchPlanName))}${extras.planUntil ? ` ${esc(m.publisherPlanUntil(formatDate(locale, config.timeZone, extras.planUntil)))}` : ''}` : ''}</p>
 ${notice}
+${extras.digest && subs.length ? digestForm(p, action, extras.digest) : ''}
 ${subs.length === 0 ? `<p>${esc(m.accountNone)}</p>` : `<table>
-<thead><tr><th>${esc(m.accountColFeed)}</th><th>${esc(m.accountColCadence)}</th><th>${esc(m.accountColWhen)}</th><th></th></tr></thead>
+<thead><tr><th>${esc(m.accountColFeed)}</th><th></th></tr></thead>
 <tbody>
 ${subs.map((s) => `<tr>
 <td><a href="${esc(s.site_url ?? s.feed_url)}">${esc(s.feed_title)}</a>${s.status === 'pending' ? `<br><span class="muted">${esc(m.accountPending)}</span>` : tags(s)}</td>
-<td><form action="${esc(action)}" method="post">
-${hidden('action', 'cadence')}${hidden('subscription', s.id)}${langInput(p)}
-<select name="cadence" aria-label="${esc(m.accountCadenceAria(s.feed_title))}">${CADENCES.map((c) => `<option value="${c}"${c === s.cadence ? ' selected' : ''}>${esc(m.cadence[c])}</option>`).join('')}</select>
-<button class="quiet" type="submit">${esc(m.accountChange)}</button></form></td>
-<td>${s.cadence === 'immediate' ? `<span class="muted">${esc(m.accountAsPublished)}</span>` : scheduleForm(p, action, s)}</td>
 <td><form action="${esc(action)}" method="post">
 ${hidden('action', 'stop')}${hidden('subscription', s.id)}${langInput(p)}
 <button class="quiet" type="submit">${esc(m.accountStop)}</button></form></td>
@@ -452,18 +457,28 @@ ${hidden('action', 'pause')}${hidden('subscription', s.id)}${langInput(p)}
 <p class="muted">${esc(m.accountPauseNote)}</p>`;
 }
 
-/** Digest hour (and day, for weekly digests), chosen by the subscriber. */
-function scheduleForm(p: Page, action: string, s: SubscriptionListItem): string {
-  const { m, config } = p;
-  const hour = s.digest_hour ?? config.digestHour;
-  const weekday = s.digest_weekday ?? config.digestWeekday;
-  const hours = Array.from({ length: 24 }, (_, h) => `<option value="${h}"${h === hour ? ' selected' : ''}>${esc(m.atHour(h))}</option>`).join('');
-  const days = m.weekdays.map((d, i) => `<option value="${i + 1}"${i + 1 === weekday ? ' selected' : ''}>${esc(m.onWeekday(d))}</option>`).join('');
-  return `<form action="${esc(action)}" method="post">
-<input type="hidden" name="action" value="schedule"><input type="hidden" name="subscription" value="${s.id}">${langInput(p)}
-${s.cadence === 'weekly' ? `<select name="day" aria-label="${esc(m.accountDayAria(s.feed_title))}">${days}</select>` : ''}
-<select name="hour" aria-label="${esc(m.accountHourAria(s.feed_title))}">${hours}</select>
-<button class="quiet" type="submit">${esc(m.accountChange)}</button></form>`;
+/** How often, at what time and on what day: one digest for all the reader's feeds. */
+function digestForm(p: Page, action: string, d: AccountDigest): string {
+  const { m, config, locale } = p;
+  const hours = Array.from({ length: 24 }, (_, h) => `<option value="${h}"${h === d.hour ? ' selected' : ''}>${esc(m.atHour(h))}</option>`).join('');
+  const days = m.weekdays.map((w, i) => `<option value="${i + 1}"${i + 1 === d.weekday ? ' selected' : ''}>${esc(w)}</option>`).join('');
+  const pricing = p.brand.pages?.byPath.get('/pricing');
+  const plans = d.upgradeUrl || (pricing ? withLang('/pricing', locale) : '');
+  const plansLabel = !d.upgradeUrl && pricing ? pageIn(pricing, locale, config.defaultLocale).title : m.accountPlansLink;
+  return `<h2>${esc(m.accountDigestHeading)}</h2>
+<p>${esc(m.accountDigestNow(d.description))}</p>
+${d.needsPlan ? `<p class="muted">${esc(m.accountDailyNeedsPlan(m.cadence[config.freeCadence]))}${plans ? ` <a href="${esc(plans)}">${esc(plansLabel)}</a>` : ''}</p>` : ''}
+<form action="${esc(action)}" method="post">
+<input type="hidden" name="action" value="schedule">${langInput(p)}
+<label for="cadence">${esc(m.cadenceLegend)}</label>
+<select id="cadence" name="cadence">${CADENCES.map((c) => `<option value="${c}"${c === d.cadence ? ' selected' : ''}>${esc(capitalize(m.cadence[c]))}</option>`).join('')}</select>
+<label for="hour">${esc(m.accountHourLabel)}</label>
+<select id="hour" name="hour">${hours}</select>
+<label for="day">${esc(m.accountDayLabel)}</label>
+<select id="day" name="day">${days}</select>
+<p class="muted">${esc(m.accountMonthlyNote)}</p>
+<button type="submit">${esc(m.accountDigestSave)}</button>
+</form>`;
 }
 
 /** The publisher's button: their colour, their readers' language. */
@@ -556,7 +571,7 @@ export function publisherPage(
   // Per cadence only when no column holds a small number: otherwise it could be worked out
   // from the total and the other columns.
   const breakdown = (s: FeedStats): string[] => {
-    const cells = [s.immediate, s.daily, s.weekly];
+    const cells = [s.daily, s.weekly, s.monthly];
     return cells.every((n) => n === 0 || n >= COUNT_FLOOR) ? cells.map(String) : cells.map(() => '—');
   };
   // The operator's pricing page, if they wrote one (docs/pages.md).

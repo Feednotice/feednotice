@@ -1,24 +1,30 @@
-// Sending. The deliveries table guarantees an entry is sent at most once per subscription: the
-// row is written ("sending") and committed BEFORE sending. If the process dies in between, the
-// entry is lost for that subscriber rather than sent twice: the "at most once" choice.
+// Sending. Each reader gets one email per period: their digest, gathering every feed with
+// something due (src/schedule.ts says how often). The deliveries table guarantees an entry is
+// sent at most once per subscription: the row is written ("sending") and committed BEFORE
+// sending. If the process dies in between, the entry is lost for that subscriber rather than
+// sent twice: the "at most once" choice.
 
 import type { Ctx } from './context.ts';
 import { stmt, transaction } from './db.ts';
 import { MailError } from './mail/mailer.ts';
 import { canSendBulk, sendCounted } from './mail/quota.ts';
-import { renderDigestMail, renderEntryMail, renderMergedDigestMail, type DigestKind } from './mail/render.ts';
-import type { Locale } from './i18n/index.ts';
-import type { Cadence, EntryRow, FeedRow } from './model.ts';
+import { renderDigestMail, renderMergedDigestMail, type DigestNotice } from './mail/render.ts';
+import type { Cadence, EntryRow, FeedRow, SubscriberRow } from './model.ts';
 import { DAY } from './ratelimit.ts';
-import { count, getState, setState } from './stats.ts';
+import { allowsDaily, effectiveCadence, nextSlot, slotStart, Sponsorship, trialEnd } from './schedule.ts';
+import { count } from './stats.ts';
 import { markHeld, screen } from './watch.ts';
 
 const MAX_ATTEMPTS = 5;
-/** An entry older than this is no longer sent (long suspension, prolonged outage). */
+/** An entry older than this is no longer sent (long suspension, prolonged outage)… */
 const HORIZON = 14 * DAY;
+/** …except in a monthly digest, which covers a whole month. */
+const MONTHLY_HORIZON = 35 * DAY;
 const RETRY_DELAY = 15 * 60_000;
-/** Overlap with the previous pass, against clock jitter; the deliveries table prevents duplicates. */
+/** Overlap with the previous digest, against clock jitter; the deliveries table prevents duplicates. */
 const SINCE_MARGIN = 5 * 60_000;
+/** The trial's end is announced in the digests of its last week. */
+const TRIAL_NOTICE = 7 * DAY;
 
 // What a subscription is owed: entries that appeared after the subscription *request* (not after
 // the confirmation). What is published between the request and the click is sent after the
@@ -27,83 +33,21 @@ const SINCE_MARGIN = 5 * 60_000;
 interface Owed {
   subscription_id: number;
   subscriber_id: number;
-  email: string;
-  locale: Locale;
-  cadence: Cadence;
   feed_id: number;
   entry_id: number;
 }
 
-function owedEntries(ctx: Ctx, cadences: Cadence[], subscriptionId?: number): Owed[] {
+function owedEntries(ctx: Ctx, subscriptionId: number, horizon: number): Owed[] {
   const now = ctx.now();
-  const placeholders = cadences.map(() => '?').join(', ');
   return stmt(ctx.db, `
-    SELECT s.id AS subscription_id, u.id AS subscriber_id, u.email, u.locale, s.cadence, s.feed_id, e.id AS entry_id
+    SELECT s.id AS subscription_id, s.subscriber_id, s.feed_id, e.id AS entry_id
     FROM subscriptions s
-    JOIN subscribers u ON u.id = s.subscriber_id AND u.status = 'active'
-    JOIN feeds f ON f.id = s.feed_id
     JOIN entries e ON e.feed_id = s.feed_id AND e.baseline = 0 AND e.first_seen_at >= s.created_at AND e.first_seen_at >= ?
     LEFT JOIN deliveries d ON d.subscription_id = s.id AND d.entry_id = e.id
-    WHERE s.status = 'active' AND s.cadence IN (${placeholders})
-      ${subscriptionId === undefined ? '' : 'AND s.id = ?'}
+    WHERE s.id = ? AND s.status = 'active'
       AND (d.status IS NULL OR (d.status = 'failed' AND d.attempts < ? AND d.updated_at <= ?))
-    ORDER BY s.id, e.first_seen_at, e.id`)
-    .all(now - HORIZON, ...cadences, ...(subscriptionId === undefined ? [] : [subscriptionId]), MAX_ATTEMPTS, now - RETRY_DELAY) as unknown as Owed[];
-}
-
-/**
- * What "one email per item" subscriptions are owed, looking only at what can have changed since
- * the last complete pass (`since`): entries first seen after it, subscriptions confirmed,
- * created or switched to this cadence after it, and failed sends due for a retry. Rechecking
- * every recent entry of every subscription each minute would grow with subscribers × entries.
- * The deliveries table still decides: nothing is sent twice, whatever this returns.
- */
-function owedImmediate(ctx: Ctx, since: number): Owed[] {
-  if (since <= 0) return owedEntries(ctx, ['immediate']);
-  const { db } = ctx;
-  const now = ctx.now();
-  const from = Math.max(since - SINCE_MARGIN, now - HORIZON);
-  const columns = 's.id AS subscription_id, u.id AS subscriber_id, u.email, u.locale, s.cadence, s.feed_id, e.id AS entry_id, e.first_seen_at AS seen';
-  // New entries, driving the join (CROSS JOIN keeps SQLite from starting with subscriptions).
-  const fresh = stmt(db, `
-    SELECT ${columns}
-    FROM entries e CROSS JOIN subscriptions s
-    JOIN subscribers u ON u.id = s.subscriber_id AND u.status = 'active'
-    LEFT JOIN deliveries d ON d.subscription_id = s.id AND d.entry_id = e.id
-    WHERE e.first_seen_at > ? AND e.baseline = 0
-      AND s.feed_id = e.feed_id AND s.status = 'active' AND s.cadence = 'immediate' AND e.first_seen_at >= s.created_at
-      AND d.status IS NULL`).all(from) as unknown as (Owed & { seen: number })[];
-  // Failed sends due for another attempt.
-  const retries = stmt(db, `
-    SELECT ${columns}
-    FROM deliveries d INDEXED BY deliveries_failed
-    JOIN subscriptions s ON s.id = d.subscription_id AND s.status = 'active' AND s.cadence = 'immediate'
-    JOIN subscribers u ON u.id = s.subscriber_id AND u.status = 'active'
-    JOIN entries e ON e.id = d.entry_id AND e.first_seen_at >= ?
-    WHERE d.status = 'failed' AND d.attempts < ? AND d.updated_at <= ?`).all(now - HORIZON, MAX_ATTEMPTS, now - RETRY_DELAY) as unknown as (Owed & { seen: number })[];
-  // Subscriptions that just started (or switched to this cadence, or moved feed): all they are owed.
-  const changed = stmt(db, `
-    SELECT id FROM subscriptions WHERE status = 'active' AND cadence = 'immediate'
-      AND (confirmed_at > ? OR created_at > ? OR last_digest_at > ?)`).all(from, from, from) as { id: number }[];
-  const all = new Map<string, Owed & { seen?: number }>();
-  for (const r of [...fresh, ...retries]) all.set(`${r.subscription_id}:${r.entry_id}`, r);
-  for (const { id } of changed) {
-    for (const r of owedEntries(ctx, ['immediate'], id)) all.set(`${r.subscription_id}:${r.entry_id}`, r);
-  }
-  const seenOf = (r: Owed & { seen?: number }) => r.seen ?? (stmt(db, 'SELECT first_seen_at FROM entries WHERE id = ?').get(r.entry_id) as { first_seen_at: number }).first_seen_at;
-  return [...all.values()]
-    .map((r) => ({ ...r, seen: seenOf(r) }))
-    .sort((a, b) => a.subscription_id - b.subscription_id || a.seen - b.seen || a.entry_id - b.entry_id);
-}
-
-function groupBySubscription(rows: Owed[]): Map<number, Owed[]> {
-  const map = new Map<number, Owed[]>();
-  for (const r of rows) {
-    const list = map.get(r.subscription_id) ?? [];
-    list.push(r);
-    map.set(r.subscription_id, list);
-  }
-  return map;
+    ORDER BY e.first_seen_at, e.id`)
+    .all(now - horizon, subscriptionId, MAX_ATTEMPTS, now - RETRY_DELAY) as unknown as Owed[];
 }
 
 export interface SendReport {
@@ -114,97 +58,114 @@ export interface SendReport {
   deferred: boolean;
 }
 
-/** Sends what "one email per item" subscriptions are owed. */
-export async function sendImmediate(ctx: Ctx): Promise<SendReport> {
-  const report: SendReport = { mails: 0, entries: 0, failures: 0, deferred: false };
-  const started = ctx.now();
-  const since = Number(getState(ctx.db, 'immediate.complete') ?? 0);
-  // Readers' filters and pauses (watch plan): what they hold back is recorded, never sent.
-  const { send, held } = screen(ctx, owedImmediate(ctx, since));
-  markHeld(ctx, held);
-  for (const rows of groupBySubscription(send).values()) {
-    // A feed that publishes many entries at once must not flood the inbox: one grouped email.
-    const batches = rows.length > ctx.config.burstLimit ? [rows] : rows.map((r) => [r]);
-    for (const batch of batches) {
-      if (!canSendBulk(ctx)) return { ...report, deferred: true };
-      const ok = await deliver(ctx, batch, batch.length > 1 ? 'burst' : null);
-      report.mails += ok ? 1 : 0;
-      report.entries += ok ? batch.length : 0;
-      report.failures += ok ? 0 : 1;
-    }
-  }
-  // Only a complete pass moves the mark: what a deferred pass left is looked at again.
-  setState(ctx.db, 'immediate.complete', String(started));
-  return report;
-}
+const LONGEST: Cadence[] = ['monthly', 'weekly', 'daily'];
 
 /**
- * Sends the daily and weekly digests that are due. A subscriber's digests due at the same
- * time (same cadence, hour and day) go out as one email, with a section per feed.
+ * Sends the digests that are due. Only readers whose `next_digest_at` has come are looked at:
+ * on most minutes, none. For each, every subscription whose slot (by its effective cadence)
+ * has passed since its last digest goes into one email.
  */
 export async function sendDigests(ctx: Ctx): Promise<SendReport> {
   const report: SendReport = { mails: 0, entries: 0, failures: 0, deferred: false };
+  const { db, config } = ctx;
   const now = ctx.now();
-  const { timeZone, digestHour, digestWeekday } = ctx.config;
-  // Each subscriber may pick their hour (and day); slots are computed once per combination.
-  const slots = new Map<string, number>();
-  const slotFor = (cadence: Cadence, hour: number, weekday: number): number => {
-    const key = `${cadence}:${hour}:${weekday}`;
-    let slot = slots.get(key);
-    if (slot === undefined) {
-      slot = slotStart(now, timeZone, hour, cadence === 'weekly' ? weekday : null);
-      slots.set(key, slot);
-    }
-    return slot;
+  const readers = stmt(db, "SELECT * FROM subscribers WHERE status = 'active' AND next_digest_at <= ? ORDER BY next_digest_at, id")
+    .all(now) as unknown as SubscriberRow[];
+  if (readers.length === 0) return report;
+  const sponsorship = new Sponsorship(ctx);
+  const subsOf = stmt(db, `SELECT id, feed_id, COALESCE(last_digest_at, confirmed_at) AS since, COALESCE(last_digest_at, created_at) AS covered
+    FROM subscriptions WHERE subscriber_id = ? AND status = 'active' ORDER BY id`);
+  // What could be owed at all: a feed's latest entry, and the subscriptions with a send to retry.
+  // A due subscription whose feed published nothing since its last digest is not queried.
+  const latest = new Map((stmt(db, 'SELECT feed_id, MAX(first_seen_at) AS seen FROM entries WHERE baseline = 0 AND first_seen_at >= ? GROUP BY feed_id')
+    .all(now - MONTHLY_HORIZON) as { feed_id: number; seen: number }[]).map((r) => [r.feed_id, r.seen]));
+  const retry = new Set((stmt(db, `SELECT DISTINCT subscription_id FROM deliveries INDEXED BY deliveries_failed
+    WHERE status = 'failed' AND updated_at >= ? AND attempts < ?`).all(now - MONTHLY_HORIZON, MAX_ATTEMPTS) as { subscription_id: number }[]).map((r) => r.subscription_id));
+  const mayOwe = (s: { id: number; feed_id: number; covered: number }) => (latest.get(s.feed_id) ?? 0) >= s.covered - SINCE_MARGIN || retry.has(s.id);
+  const setNext = stmt(db, 'UPDATE subscribers SET next_digest_at = ? WHERE id = ?');
+  const done = stmt(db, 'UPDATE subscriptions SET last_digest_at = ? WHERE id = ?');
+  // Written in batches: one commit per reader would cost more than everything else. Losing a
+  // batch (a crash) only means looking at those readers again: what was sent is in deliveries.
+  const nextOf: [number, number][] = [];
+  const doneOf: number[] = [];
+  const flush = () => {
+    if (nextOf.length === 0 && doneOf.length === 0) return;
+    transaction(db, () => {
+      for (const id of doneOf) done.run(now, id);
+      for (const [at, id] of nextOf) setNext.run(at, id);
+    });
+    nextOf.length = 0;
+    doneOf.length = 0;
   };
-  // First, per schedule (cadence, hour, day: a few hundred at most), the oldest digest sent.
-  // Only schedules with something due are then read subscription by subscription: on most
-  // minutes, nothing is.
-  const schedules = stmt(ctx.db, `
-    SELECT cadence, COALESCE(digest_hour, ?) AS hour, CASE WHEN cadence = 'weekly' THEN COALESCE(digest_weekday, ?) ELSE 0 END AS weekday,
-      MIN(COALESCE(last_digest_at, confirmed_at)) AS oldest
-    FROM subscriptions WHERE status = 'active' AND cadence IN ('daily', 'weekly') GROUP BY 1, 2, 3`)
-    .all(digestHour, digestWeekday) as { cadence: Cadence; hour: number; weekday: number; oldest: number }[];
-  const dueSchedules = schedules.filter((g) => g.oldest < slotFor(g.cadence, g.hour, g.weekday || digestWeekday));
-  const candidates = dueSchedules.flatMap((g) => stmt(ctx.db, `
-    SELECT id, subscriber_id, cadence, COALESCE(last_digest_at, confirmed_at) AS since, digest_hour, digest_weekday FROM subscriptions
-    WHERE status = 'active' AND cadence = ? AND COALESCE(digest_hour, ?) = ?
-      AND (cadence = 'daily' OR COALESCE(digest_weekday, ?) = ?)
-      AND COALESCE(last_digest_at, confirmed_at) < ?`)
-    .all(g.cadence, digestHour, g.hour, digestWeekday, g.weekday, slotFor(g.cadence, g.hour, g.weekday || digestWeekday)) as {
-    id: number; subscriber_id: number; cadence: Cadence; since: number; digest_hour: number | null; digest_weekday: number | null;
-  }[]).sort((a, b) => a.subscriber_id - b.subscriber_id || a.id - b.id);
-  const groups = new Map<string, { cadence: Cadence; ids: number[] }>();
-  for (const s of candidates) {
-    const slot = slotFor(s.cadence, s.digest_hour ?? digestHour, s.digest_weekday ?? digestWeekday);
-    if (s.since >= slot) continue;
-    const key = `${s.subscriber_id}:${s.cadence}:${slot}`;
-    const group = groups.get(key) ?? { cadence: s.cadence, ids: [] };
-    group.ids.push(s.id);
-    groups.set(key, group);
-  }
-  const done = stmt(ctx.db, 'UPDATE subscriptions SET last_digest_at = ? WHERE id = ?');
-  for (const { cadence, ids } of groups.values()) {
-    const { send: rows, held } = screen(ctx, ids.flatMap((id) => owedEntries(ctx, [cadence], id)));
-    markHeld(ctx, held);
-    let ok = true;
-    if (rows.length) {
-      if (!canSendBulk(ctx)) return { ...report, deferred: true };
-      ok = await deliver(ctx, rows, cadence as DigestKind);
-      report.mails += ok ? 1 : 0;
-      report.entries += ok ? rows.length : 0;
-      report.failures += ok ? 0 : 1;
+  // Slots depend only on the schedule (a few hundred combinations at most): computed once each.
+  const slots = new Map<string, { last: number; next: number }>();
+  const slotOf = (cadence: Cadence, hour: number, weekday: number) => {
+    const key = `${cadence}:${hour}:${weekday}`;
+    let s = slots.get(key);
+    if (!s) {
+      s = { last: slotStart(now, config.timeZone, hour, cadence, weekday), next: nextSlot(now, config.timeZone, hour, cadence, weekday) };
+      slots.set(key, s);
     }
-    if (ok) for (const id of ids) done.run(now, id);
+    return s;
+  };
+  for (const u of readers) {
+    const hour = u.digest_hour ?? config.digestHour;
+    const weekday = u.digest_weekday ?? config.digestWeekday;
+    // Looked at again at their next slot, and when the trial or plan ends (a change of plan,
+    // settings or sponsor reschedules them at once: src/schedule.ts).
+    let next = Infinity;
+    for (const end of [trialEnd(config, u, now), u.plan_until]) if (end !== null && end > now) next = Math.min(next, end);
+    const due: { id: number; cadence: Cadence }[] = [];
+    for (const s of subsOf.all(u.id) as { id: number; feed_id: number; since: number; covered: number }[]) {
+      const cadence = effectiveCadence(config, u, now, sponsorship.covers(s.feed_id, s.id));
+      const slot = slotOf(cadence, hour, weekday);
+      next = Math.min(next, slot.next);
+      if (s.since >= slot.last) continue;
+      // Due, but nothing can be owed: done without asking the database.
+      if (mayOwe(s)) due.push({ id: s.id, cadence });
+      else doneOf.push(s.id);
+    }
+    if (next === Infinity) next = now + DAY;
+    if (due.length) {
+      const owed = due.flatMap((d) => owedEntries(ctx, d.id, d.cadence === 'monthly' ? MONTHLY_HORIZON : HORIZON));
+      // Readers' filters and pauses (watch plan): what they hold back is recorded, never sent.
+      const { send: rows, held } = screen(ctx, owed);
+      markHeld(ctx, held);
+      let ok = true;
+      if (rows.length) {
+        if (!canSendBulk(ctx)) {
+          flush();
+          return { ...report, deferred: true };
+        }
+        const kind = LONGEST.find((c) => due.some((d) => d.cadence === c)) as Cadence;
+        ok = await deliver(ctx, u, rows, kind, notice(ctx, u, now));
+        report.mails += ok ? 1 : 0;
+        report.entries += ok ? rows.length : 0;
+        report.failures += ok ? 0 : 1;
+      }
+      if (ok) for (const d of due) doneOf.push(d.id);
+      else next = Math.min(next, now + RETRY_DELAY);
+    }
+    nextOf.push([next, u.id]);
+    if (nextOf.length >= 1000) flush();
   }
+  flush();
   return report;
 }
 
-/** Sends one email for `rows` (one subscriber; one or several subscriptions for a digest). */
-async function deliver(ctx: Ctx, rows: Owed[], digest: DigestKind | null): Promise<boolean> {
+/** A line about the reader's plan: their trial ends soon, or daily digests need a plan. */
+function notice(ctx: Ctx, u: SubscriberRow, now: number): DigestNotice | null {
+  const { config } = ctx;
+  if (u.cadence !== 'daily') return null;
+  const end = trialEnd(config, u, now);
+  if (end !== null) return end - now <= TRIAL_NOTICE ? { kind: 'trial-ends', at: end, then: config.freeCadence, url: config.upgradeUrl } : null;
+  return allowsDaily(config, u, now) || !config.upgradeUrl ? null : { kind: 'daily-needs-plan', then: config.freeCadence, url: config.upgradeUrl };
+}
+
+/** Sends one email for `rows` (one reader; one or several subscriptions). */
+async function deliver(ctx: Ctx, u: SubscriberRow, rows: Owed[], kind: Cadence, extra: DigestNotice | null): Promise<boolean> {
   const { db, config } = ctx;
   const now = ctx.now();
-  const { email, locale, subscriber_id: subscriberId } = rows[0];
   const feedOf = new Map<number, FeedRow>();
   for (const r of rows) {
     if (!feedOf.has(r.feed_id)) feedOf.set(r.feed_id, stmt(db, 'SELECT * FROM feeds WHERE id = ?').get(r.feed_id) as unknown as FeedRow);
@@ -218,18 +179,13 @@ async function deliver(ctx: Ctx, rows: Owed[], digest: DigestKind | null): Promi
   });
 
   const subscriptionIds = [...new Set(rows.map((r) => r.subscription_id))];
-  let mail;
-  if (digest === null) {
-    mail = renderEntryMail(config, locale, feedOf.get(rows[0].feed_id) as FeedRow, entryOf(rows[0]), email, rows[0].subscription_id);
-  } else if (subscriptionIds.length === 1) {
-    mail = renderDigestMail(config, locale, feedOf.get(rows[0].feed_id) as FeedRow, rows.map(entryOf), email, rows[0].subscription_id, digest);
-  } else {
-    const sections = subscriptionIds.map((id) => {
-      const own = rows.filter((r) => r.subscription_id === id);
-      return { subscriptionId: id, feed: feedOf.get(own[0].feed_id) as FeedRow, entries: own.map(entryOf) };
-    });
-    mail = renderMergedDigestMail(config, locale, sections, email, subscriberId, digest as Exclude<DigestKind, 'burst'>);
-  }
+  const sections = subscriptionIds.map((id) => {
+    const own = rows.filter((r) => r.subscription_id === id);
+    return { subscriptionId: id, feed: feedOf.get(own[0].feed_id) as FeedRow, entries: own.map(entryOf) };
+  });
+  const mail = sections.length === 1
+    ? renderDigestMail(config, u.locale, sections[0].feed, sections[0].entries, u.email, sections[0].subscriptionId, kind, extra)
+    : renderMergedDigestMail(config, u.locale, sections, u.email, u.id, kind, extra);
   try {
     await sendCounted(ctx, mail);
   } catch (e) {
@@ -238,7 +194,7 @@ async function deliver(ctx: Ctx, rows: Owed[], digest: DigestKind | null): Promi
       const fail = stmt(db, `UPDATE deliveries SET status = 'failed', attempts = attempts + 1, updated_at = ? WHERE subscription_id = ? AND entry_id = ?`);
       for (const r of rows) fail.run(ctx.now(), r.subscription_id, r.entry_id);
       if (permanent) {
-        db.prepare("UPDATE subscribers SET status = 'suspended', suspended_at = ?, suspended_reason = 'rejected' WHERE email = ?").run(ctx.now(), email);
+        db.prepare("UPDATE subscribers SET status = 'suspended', suspended_at = ?, suspended_reason = 'rejected' WHERE id = ?").run(ctx.now(), u.id);
       }
     });
     count(ctx, 'mail.failed');
@@ -249,49 +205,4 @@ async function deliver(ctx: Ctx, rows: Owed[], digest: DigestKind | null): Promi
   transaction(db, () => { for (const r of rows) sent.run(ctx.now(), r.subscription_id, r.entry_id); });
   count(ctx, 'mail.updates');
   return true;
-}
-
-/**
- * Start of the most recent digest slot (≤ now): every day at `hour` local time, or every week
- * on `weekday` (1 = Monday) at that hour.
- */
-export function slotStart(now: number, timeZone: string, hour: number, weekday: number | null): number {
-  const parts = localParts(now, timeZone);
-  let dayOffset = 0;
-  if (weekday !== null) dayOffset = (parts.weekday - weekday + 7) % 7;
-  let candidate = zonedToUtc(parts.year, parts.month, parts.day - dayOffset, hour, timeZone);
-  if (candidate > now) candidate = zonedToUtc(parts.year, parts.month, parts.day - dayOffset - (weekday === null ? 1 : 7), hour, timeZone);
-  return candidate;
-}
-
-const formats = new Map<string, Intl.DateTimeFormat>();
-function format(key: string, make: () => Intl.DateTimeFormat): Intl.DateTimeFormat {
-  let f = formats.get(key);
-  if (!f) {
-    f = make();
-    formats.set(key, f);
-  }
-  return f;
-}
-
-function localParts(ms: number, timeZone: string): { year: number; month: number; day: number; weekday: number } {
-  const f = format(`parts|${timeZone}`, () => new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short' }));
-  const p = Object.fromEntries(f.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
-  const weekday = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(p.weekday) + 1;
-  return { year: +p.year, month: +p.month, day: +p.day, weekday };
-}
-
-function zonedToUtc(year: number, month: number, day: number, hour: number, timeZone: string): number {
-  const guess = Date.UTC(year, month - 1, day, hour);
-  const offset = tzOffsetMinutes(guess, timeZone);
-  return guess - offset * 60_000;
-}
-
-function tzOffsetMinutes(ms: number, timeZone: string): number {
-  const name = format(`offset|${timeZone}`, () => new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' })).formatToParts(new Date(ms))
-    .find((p) => p.type === 'timeZoneName')?.value ?? 'GMT';
-  const m = /GMT([+-])(\d{2}):?(\d{2})?/.exec(name);
-  if (!m) return 0;
-  const v = +m[2] * 60 + +(m[3] ?? 0);
-  return m[1] === '-' ? -v : v;
 }

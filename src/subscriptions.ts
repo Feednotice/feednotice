@@ -12,6 +12,7 @@ import type { Cadence, FeedRow, SubscriberRow, SubscriptionRow } from './model.t
 import { CADENCES } from './model.ts';
 import { allow, DAY, HOUR } from './ratelimit.ts';
 import { hasExtras, publisherForLoadedFeed } from './publishers.ts';
+import { describeSchedule, rescheduleReader } from './schedule.ts';
 import { count, countFeedWeek } from './stats.ts';
 import { fingerprint, signToken } from './tokens.ts';
 
@@ -32,7 +33,6 @@ export type SubscribeOutcome =
   | { kind: 'sent' }
   | { kind: 'invalid-email' }
   | { kind: 'invalid-feed-url' }
-  | { kind: 'invalid-cadence' }
   | { kind: 'feed-error'; code: FeedErrorCode }
   | { kind: 'rate-limited' };
 
@@ -42,14 +42,13 @@ export type SubscribeOutcome =
  */
 export async function requestSubscription(
   ctx: Ctx,
-  input: { email: string; feedUrl: string; cadence: string; ip: string; locale: Locale },
+  input: { email: string; feedUrl: string; ip: string; locale: Locale },
 ): Promise<SubscribeOutcome> {
   const { config, db } = ctx;
   const email = normalizeEmail(input.email);
   if (!email) return { kind: 'invalid-email' };
   const feedUrl = normalizeFeedUrl(input.feedUrl);
   if (!feedUrl) return { kind: 'invalid-feed-url' };
-  if (!isCadence(input.cadence)) return { kind: 'invalid-cadence' };
 
   const now = ctx.now();
   if (!allow(db, `sub-ip:${fingerprint(config.secret, input.ip)}`, 20, HOUR, now)) return { kind: 'rate-limited' };
@@ -76,9 +75,9 @@ export async function requestSubscription(
     const subscriber = db.prepare('SELECT * FROM subscribers WHERE email = ?').get(email) as unknown as SubscriberRow;
     const { n } = db.prepare('SELECT COUNT(*) AS n FROM subscriptions WHERE subscriber_id = ? AND feed_id <> ?').get(subscriber.id, feed.id) as { n: number };
     if (n >= MAX_SUBSCRIPTIONS_PER_ADDRESS) return null;
-    db.prepare(`INSERT INTO subscriptions (subscriber_id, feed_id, cadence, created_at) VALUES (?, ?, ?, ?)
-      ON CONFLICT (subscriber_id, feed_id) DO UPDATE SET cadence = CASE WHEN status = 'pending' THEN excluded.cadence ELSE cadence END`)
-      .run(subscriber.id, feed.id, input.cadence, now);
+    // The cadence column is unused since schema 8 (the reader's schedule decides).
+    db.prepare(`INSERT INTO subscriptions (subscriber_id, feed_id, cadence, created_at) VALUES (?, ?, 'daily', ?)
+      ON CONFLICT (subscriber_id, feed_id) DO NOTHING`).run(subscriber.id, feed.id, now);
     const subscription = db.prepare('SELECT * FROM subscriptions WHERE subscriber_id = ? AND feed_id = ?').get(subscriber.id, feed.id) as unknown as SubscriptionRow;
     return { subscription, subscriber };
   });
@@ -94,7 +93,7 @@ export async function requestSubscription(
     const publisher = publisherForLoadedFeed(ctx, loaded);
     const welcome = publisher && hasExtras(publisher, now) && publisher.welcome_text.trim()
       ? { name: publisher.name || publisher.domain, text: publisher.welcome_text } : null;
-    sendInBackground(ctx, renderConfirmationMail(config, subscriber.locale, feed, email, `${config.baseUrl}/c/${token}`, subscription.cadence, welcome), () => count(ctx, 'sub.requested'));
+    sendInBackground(ctx, renderConfirmationMail(config, subscriber.locale, feed, email, `${config.baseUrl}/c/${token}`, describeSchedule(config, subscriber.locale, subscriber, now), welcome), () => count(ctx, 'sub.requested'));
   }
   return { kind: 'sent' };
 }
@@ -111,7 +110,10 @@ export function getSubscription(ctx: Ctx, id: number): (SubscriptionRow & { feed
 export function confirmSubscription(ctx: Ctx, id: number): void {
   const res = ctx.db.prepare("UPDATE subscriptions SET status = 'active', confirmed_at = ? WHERE id = ? AND status = 'pending'").run(ctx.now(), id);
   count(ctx, 'sub.confirmed', Number(res.changes));
-  if (res.changes) countFeedWeek(ctx, 'confirmed', activeFeeds(ctx, 'id = ?', id));
+  if (!res.changes) return;
+  countFeedWeek(ctx, 'confirmed', activeFeeds(ctx, 'id = ?', id));
+  const sub = ctx.db.prepare('SELECT subscriber_id FROM subscriptions WHERE id = ?').get(id) as { subscriber_id: number };
+  rescheduleReader(ctx, sub.subscriber_id);
 }
 
 /** Feeds of the active subscriptions matching the condition: their departures are counted per week. */
@@ -133,18 +135,18 @@ export function unsubscribe(ctx: Ctx, id: number): boolean {
   });
 }
 
-/** Feeds of the subscriber's active subscriptions with this digest cadence. */
-export function digestFeeds(ctx: Ctx, subscriberId: number, cadence: 'daily' | 'weekly'): string[] {
+/** Feeds of the subscriber's active subscriptions: what their digest gathers. */
+export function digestFeeds(ctx: Ctx, subscriberId: number): string[] {
   return (ctx.db.prepare(`SELECT f.title FROM subscriptions s JOIN feeds f ON f.id = s.feed_id
-    WHERE s.subscriber_id = ? AND s.cadence = ? AND s.status = 'active' ORDER BY f.title`).all(subscriberId, cadence) as { title: string }[]).map((r) => r.title);
+    WHERE s.subscriber_id = ? AND s.status = 'active' ORDER BY f.title`).all(subscriberId) as { title: string }[]).map((r) => r.title);
 }
 
-/** Stops every active subscription of this digest cadence; the address is erased if none is left. */
-export function stopDigests(ctx: Ctx, subscriberId: number, cadence: 'daily' | 'weekly'): number {
+/** Stops the reader's digest: every active subscription; the address is erased if none is left. */
+export function stopDigests(ctx: Ctx, subscriberId: number): number {
   const { db } = ctx;
   return transaction(db, () => {
-    countFeedWeek(ctx, 'stopped', activeFeeds(ctx, 'subscriber_id = ? AND cadence = ?', subscriberId, cadence));
-    const res = db.prepare("DELETE FROM subscriptions WHERE subscriber_id = ? AND cadence = ? AND status = 'active'").run(subscriberId, cadence);
+    countFeedWeek(ctx, 'stopped', activeFeeds(ctx, 'subscriber_id = ?', subscriberId));
+    const res = db.prepare("DELETE FROM subscriptions WHERE subscriber_id = ? AND status = 'active'").run(subscriberId);
     db.prepare('DELETE FROM subscribers WHERE id = ? AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE subscriber_id = ?)').run(subscriberId, subscriberId);
     count(ctx, 'sub.stopped', Number(res.changes));
     return Number(res.changes);
@@ -158,18 +160,17 @@ export function deleteSubscriber(ctx: Ctx, subscriberId: number): void {
   count(ctx, 'sub.stopped', n);
 }
 
-export function setCadence(ctx: Ctx, subscriberId: number, subscriptionId: number, cadence: Cadence): void {
-  // Digests start from now: nothing already sent is sent again.
-  ctx.db.prepare('UPDATE subscriptions SET cadence = ?, last_digest_at = ? WHERE id = ? AND subscriber_id = ?')
-    .run(cadence, ctx.now(), subscriptionId, subscriberId);
-}
-
-/** Digest hour (0–23) and, for weekly digests, day (1 = Monday … 7). Out-of-range values are ignored. */
-export function setDigestSchedule(ctx: Ctx, subscriberId: number, subscriptionId: number, hour: number, weekday: number | null): void {
-  if (!Number.isInteger(hour) || hour < 0 || hour > 23) return;
-  if (weekday !== null && (!Number.isInteger(weekday) || weekday < 1 || weekday > 7)) return;
-  ctx.db.prepare('UPDATE subscriptions SET digest_hour = ?, digest_weekday = COALESCE(?, digest_weekday) WHERE id = ? AND subscriber_id = ?')
-    .run(hour, weekday, subscriptionId, subscriberId);
+/**
+ * The reader's digest: how often (their plan may give them less often, src/schedule.ts), at
+ * what hour (0–23) and, for a weekly digest, on what day (1 = Monday … 7). Out-of-range values
+ * are ignored. Nothing already sent is sent again: the deliveries table remembers.
+ */
+export function setSchedule(ctx: Ctx, subscriberId: number, cadence: Cadence | null, hour: number | null, weekday: number | null): void {
+  if (hour !== null && (!Number.isInteger(hour) || hour < 0 || hour > 23)) hour = null;
+  if (weekday !== null && (!Number.isInteger(weekday) || weekday < 1 || weekday > 7)) weekday = null;
+  ctx.db.prepare(`UPDATE subscribers SET cadence = COALESCE(?, cadence), digest_hour = COALESCE(?, digest_hour),
+    digest_weekday = COALESCE(?, digest_weekday) WHERE id = ?`).run(cadence, hour, weekday, subscriberId);
+  rescheduleReader(ctx, subscriberId);
 }
 
 export function setLocale(ctx: Ctx, subscriberId: number, locale: Locale): void {

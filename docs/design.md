@@ -20,8 +20,8 @@ sequenceDiagram
     E-->>P: link /s?feed=https://…/feed.xml (no script)
     P->>S: GET /s?feed=…
     S->>F: fetch (explicit User-Agent)
-    S-->>P: feed title, 3 latest items, email field, cadence
-    P->>S: POST /s (address, cadence, language)
+    S-->>P: feed title, 3 latest items, email field
+    P->>S: POST /s (address, language)
     Note over S: new feed: its current content is the backlog, never sent
     S->>M: confirmation email (signed link, 7 days)
     S-->>P: "Check your inbox" (same answer whatever the address)
@@ -32,7 +32,7 @@ sequenceDiagram
         F-->>S: 304, or the feed
         Note over S: deduplication gives the new entries
     end
-    S->>M: one email per entry (or a digest)<br/>List-Unsubscribe + List-Unsubscribe-Post
+    S->>M: one digest per reader, all their feeds<br/>List-Unsubscribe + List-Unsubscribe-Post
     M->>P: email, DKIM-signed
     P->>S: POST /u/token (mail client button, RFC 8058)
     Note over S: subscription deleted,<br/>address erased if it was the last one
@@ -48,8 +48,8 @@ Choices worth explaining:
 - **What is sent after confirmation**: the entries that appeared since the *request*. Nothing
   leaves before the click; what was published between the request and the click leaves right after.
 - **Account page**: the address receives a link valid for 24 hours that lists its subscriptions.
-  There the subscriber changes the cadence, the digest time and day, the language, stops a
-  subscription or erases everything.
+  There the subscriber changes how often they get their digest, its time and day, the language,
+  stops a subscription or erases everything.
 - **Same answers**: the subscribe and account pages answer the same whether the address is known
   or not. They cannot be used to find out who follows what.
 - **Languages**: English by default, French available. The language comes from `?lang=`, else
@@ -157,18 +157,21 @@ erDiagram
         text locale "en | fr"
         text status "active | suspended"
         int suspended_at
+        text plan "free | daily | watch"
+        int plan_until
+        text cadence "daily | weekly | monthly: their choice"
+        int digest_hour "their choice, or default"
+        int digest_weekday "their choice, or default"
+        int next_digest_at "not looked at before"
     }
     subscriptions {
         int id "never reused"
         int subscriber_id
         int feed_id
-        text cadence "immediate | daily | weekly"
         text status "pending | active"
         int created_at
         int confirmed_at
         int last_digest_at
-        int digest_hour "subscriber's choice, or default"
-        int digest_weekday "subscriber's choice, or default"
         text include_words "watch plan: words to include"
         text exclude_words "watch plan: words to exclude"
         int paused_from "watch plan: pause"
@@ -247,12 +250,24 @@ carry their expiry.
    process dies in between, that entry is lost for that subscriber rather than sent twice
    (only a power cut at that exact moment could undo the commit: see §13). A
    failure reported at submission is retried 5 times, 15 min apart.
-6. **Bursts**: above 5 new entries at once, an "immediate" subscriber gets a single email.
-   Catch-up horizon: 14 days.
-7. **One digest per reader**: a subscriber's digests due at the same time (same cadence, hour
-   and day) go out as one email, a section per feed, each with its own unsubscribe link. Its
-   one-click header (`/u/daily/<subscriber>.<signature>`, or `weekly`) stops that digest, every
-   feed it gathers. A digest holding a single feed keeps the feed's own email and headers.
+6. **One digest per reader**: everything due for a reader goes out as one email, a section per
+   feed, each with its own unsubscribe link; so the number of emails is bounded by the number
+   of readers, not by feeds or entries. Its one-click header (`/u/digest/<subscriber>.<signature>`)
+   stops the digest, every feed it gathers (links of older digests, `/u/daily/…` and
+   `/u/weekly/…`, still work). A digest holding a single feed keeps the feed's own email and
+   headers. At most `DIGEST_MAX_PER_FEED` entries per feed (the most recent), then "N more on
+   <site>"; past `DIGEST_MAX_BYTES`, summaries are left out, feed by feed from the longest.
+   Catch-up horizon: 14 days, 35 for a monthly digest.
+7. **How often** (`src/schedule.ts`): the reader chooses daily, weekly or monthly, an hour and a
+   day; a monthly digest comes on the 1st. Daily digests need a paid reader plan (`daily` or
+   `watch`), or the trial (`TRIAL_DAYS` after the reader's first subscription); otherwise a reader
+   who asked for daily gets `FREE_CADENCE`. A sponsored feed reaches its readers daily all the
+   same: sponsored by the operator, or by a publisher with a paid plan, for the first
+   `SPONSOR_CEILING_*` subscribers of their feeds by date (above it, publishers are told twice, a
+   month apart). Nobody gets more often than they chose. Each reader has a `next_digest_at`:
+   the pass every minute only reads readers whose time has come (their next slot, the end of
+   their trial or plan, or now after a change), and skips subscriptions whose feed published
+   nothing since their last digest.
 
 ### Dead feeds
 
@@ -397,19 +412,21 @@ subscription is always to the feed itself, never to the page.
 `npm run bench` builds a database the size of a busy service and times what runs every minute,
 every morning and every night. Emails are rendered but not handed to an MTA, so the times are
 the application's own share. Measured on one core of a development machine (November 2026),
-100,000 subscribers, 5,000 feeds, about 300,000 subscriptions (60% one email per item, 30%
-daily, 10% weekly), two weeks of daily entries on every feed (3.9 million delivery records):
+100,000 subscribers, 5,000 feeds, about 300,000 subscriptions (readers past their trial: 70%
+asking for daily digests, 5% paying for them, 25% weekly, 5% monthly), two weeks of daily
+entries on every feed (3.9 million delivery records). Measured again in December 2026, with one
+digest per reader:
 
 | Operation | Time |
 |---|---|
-| A round with nothing new (every minute) | 0.27 s |
-| 10% of the feeds publish an entry: 26,000 emails rendered and recorded | 6 s (0.23 ms per email) |
-| The 7:00 digests: 17,000 digests (merged per reader) | 9 s |
+| A round with nothing new (every minute) | 0.1 s (no reader due: nothing read) |
+| First round after the upgrade to schema 8: every reader looked at once | 16 s, once |
+| Monday 7:00: 36,000 daily and weekly digests, one per reader | 14 s (0.4 ms per digest) |
 | Hourly purge | 0.05 s |
 | Nightly local backup | 3 s |
 | Database size; peak memory of the process | 148 MB without history, 371 MB with the two weeks of it; 400 MB |
 
-At this size the application is not the limit: handing 26,000 emails to Postfix and Postfix
+At this size the application is not the limit: handing 36,000 emails to Postfix and Postfix
 delivering them take far longer, and sending reputation (see §6) limits volume first. A VPS
 with 2 GB of memory is enough; 1 GB is tight past about 50,000 subscribers. Plan the disk for
 the 14 local copies: about 5 GB at this size.
@@ -418,25 +435,25 @@ What the load test changed: two missing indexes made the purge take 8 minutes wh
 its last subscriber (now 50 ms); statements are compiled once and date formats built once
 (sending 15 times faster); SQLite runs WAL with `synchronous = NORMAL`, so a commit survives an
 application crash without a disk flush (a power cut could lose the last commits, and at worst
-re-send an email); the immediate pass looks only at what changed since the last complete pass,
-instead of every recent entry of every subscription (from about 2 s to 0.17 s per minute); the
-digest pass reads subscriptions only when a schedule is due.
+re-send an email); the digest pass reads only the readers whose time has come, caches the slots
+of each schedule, writes its marks in batches (one commit per reader cost 0.3 ms each), and
+skips subscriptions whose feed published nothing since their last digest.
 
 ## 14. What is built
 
 | Done | Not yet |
 |---|---|
-| Subscribe page with preview (title, three latest items), cadence choice | Publisher logo, welcome text in the confirmation email |
-| Double opt-in, signed link valid 7 days, anti-antivirus button | Keyword filters |
-| Polite periodic reading, deduplication, per-entry sending, grouped bursts | Admin dashboard (the daily report and `stats` cover the numbers) |
+| Subscribe page with preview (title, three latest items) | Billing (the operator grants plans with the CLI) |
+| Double opt-in, signed link valid 7 days, anti-antivirus button | |
+| Polite periodic reading, deduplication | Admin dashboard (the daily report and `stats` cover the numbers) |
 | WebSub: signed callbacks, lease renewal, push triggers a read | More languages |
 | Feed discovery from a web page's address | Email provider HTTP API adapter (SMTP relays already work) |
-| Daily and weekly digests; time and day chosen by the subscriber; one digest per reader | |
+| One digest per reader: daily, weekly or monthly, time and day chosen by the reader; reader plans, trial, sponsored feeds, publisher ceilings | |
 | One-click unsubscribe (body and RFC 8058 headers), address erasure | |
 | Dead feeds: subscribers told, daily retries, end after 30 days | |
 | Home page, terms of use, publisher button generator | |
 | Setup checker (`doctor`), daily report and alerts for the operator | |
-| Account page by magic link: cadence, schedule, language, stop, erase | |
+| Account page by magic link: digest cadence and schedule, language, stop, erase | |
 | Publisher space: magic-link sign-in, domain proof by file or DNS, name and welcome text, counts never below 5 | |
 | English and French pages and emails; language stored per subscriber | |
 | GDPR purges, rate limits (100 subscriptions per address), SSRF protection, warm-up caps | |

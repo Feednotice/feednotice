@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Ctx } from './context.ts';
-import { slotStart } from './delivery.ts';
+import { slotStart } from './schedule.ts';
 import { DAY, HOUR } from './ratelimit.ts';
 import { getState, setState } from './stats.ts';
 
@@ -24,7 +24,7 @@ export function backup(ctx: Ctx, keep: number): string {
 export function nightlyBackup(ctx: Ctx): string | null {
   const { config, db } = ctx;
   if (config.backupKeep <= 0 || config.dbPath === ':memory:') return null;
-  const slot = slotStart(ctx.now(), config.timeZone, config.backupHour, null);
+  const slot = slotStart(ctx.now(), config.timeZone, config.backupHour, 'daily', 1);
   if (Number(getState(db, 'backup.local') ?? 0) >= slot) return null;
   setState(db, 'backup.local', String(ctx.now()));
   return backup(ctx, config.backupKeep);

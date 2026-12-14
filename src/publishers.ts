@@ -228,32 +228,48 @@ export interface FeedStats {
   feedId: number;
   title: string;
   url: string;
-  immediate: number;
+  /** Active subscriptions, by how often their readers chose to get their digest. */
   daily: number;
   weekly: number;
+  monthly: number;
   total: number;
+}
+
+/** Does the feed's host belong to one of these domains? */
+function onDomains(url: string, domains: string[]): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return domains.some((d) => host === d || host.endsWith(`.${d}`));
+  } catch {
+    return false;
+  }
+}
+
+function verifiedDomains(ctx: Ctx, publisherId: number): string[] {
+  return listDomains(ctx, publisherId).filter((d) => d.verified_at).map((d) => d.domain);
 }
 
 /** Active subscriptions to the feeds of the publisher's verified domains. Raw numbers: the view applies the floor. */
 export function publisherStats(ctx: Ctx, publisherId: number): FeedStats[] {
-  const domains = listDomains(ctx, publisherId).filter((d) => d.verified_at).map((d) => d.domain);
+  const domains = verifiedDomains(ctx, publisherId);
   if (domains.length === 0) return [];
   const rows = ctx.db.prepare(`
     SELECT f.id AS feedId, f.title, f.url,
-      SUM(s.cadence = 'immediate') AS immediate, SUM(s.cadence = 'daily') AS daily, SUM(s.cadence = 'weekly') AS weekly,
+      SUM(u.cadence = 'daily') AS daily, SUM(u.cadence = 'weekly') AS weekly, SUM(u.cadence = 'monthly') AS monthly,
       COUNT(s.id) AS total
     FROM feeds f LEFT JOIN subscriptions s ON s.feed_id = f.id AND s.status = 'active'
+    LEFT JOIN subscribers u ON u.id = s.subscriber_id
     GROUP BY f.id ORDER BY total DESC, f.title`).all() as unknown as FeedStats[];
   return rows
-    .filter((r) => {
-      try {
-        const host = new URL(r.url).hostname.toLowerCase();
-        return domains.some((d) => host === d || host.endsWith(`.${d}`));
-      } catch {
-        return false;
-      }
-    })
-    .map((r) => ({ ...r, immediate: r.immediate ?? 0, daily: r.daily ?? 0, weekly: r.weekly ?? 0 }));
+    .filter((r) => onDomains(r.url, domains))
+    .map((r) => ({ ...r, daily: r.daily ?? 0, weekly: r.weekly ?? 0, monthly: r.monthly ?? 0 }));
+}
+
+/** The feeds of the publisher's verified domains. */
+export function publisherFeedIds(ctx: Ctx, publisherId: number): number[] {
+  const domains = verifiedDomains(ctx, publisherId);
+  if (domains.length === 0) return [];
+  return (ctx.db.prepare('SELECT id, url FROM feeds').all() as { id: number; url: string }[]).filter((f) => onDomains(f.url, domains)).map((f) => f.id);
 }
 
 /** Accounts that never verified a domain are erased after 30 days. */

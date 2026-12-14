@@ -159,7 +159,7 @@ describe('a paid plan over HTTP', () => {
   }
 
   async function confirmationFor(email: string): Promise<string> {
-    await requestSubscription(ctx, { email, feedUrl, cadence: 'immediate', ip: '192.0.2.1', locale: 'en' });
+    await requestSubscription(ctx, { email, feedUrl, ip: '192.0.2.1', locale: 'en' });
     await flushSends();
     return ctx.mailer.messages.at(-1)!.text;
   }

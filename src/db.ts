@@ -114,7 +114,10 @@ CREATE TABLE rate_limits (
 ) WITHOUT ROWID;
 `;
 
-const MIGRATIONS: string[] = [
+/** A migration; one that rebuilds a table others refer to runs with foreign keys off. */
+type Migration = string | { foreignKeysOff: true; sql: string };
+
+const MIGRATIONS: Migration[] = [
   // 2: WebSub subscriptions, and publisher accounts with verified domains.
   `
   ALTER TABLE feeds ADD COLUMN self_url TEXT;
@@ -220,6 +223,49 @@ const MIGRATIONS: string[] = [
   ALTER TABLE subscriptions ADD COLUMN paused_from INTEGER;
   ALTER TABLE subscriptions ADD COLUMN paused_until INTEGER;
   `,
+  // 8: one digest per reader (src/schedule.ts). The schedule moves from each subscription to the
+  // reader, the readers' plans gain 'daily', feeds can be sponsored by the operator, and
+  // publishers above their plan's ceiling are told. SQLite cannot change a CHECK constraint, so
+  // the subscribers table is rebuilt; foreign keys are off meanwhile (see openDb), or dropping
+  // the old table would delete every subscription. A reader with a per-item or daily
+  // subscription keeps daily (their plan decides what they get); the hour and day of their
+  // first subscription that had one become theirs. Per-item subscriptions start from now.
+  {
+    foreignKeysOff: true,
+    sql: `
+  CREATE TABLE subscribers_new (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    email            TEXT NOT NULL UNIQUE,
+    created_at       INTEGER NOT NULL,
+    locale           TEXT NOT NULL DEFAULT 'en',
+    status           TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+    suspended_at     INTEGER,
+    suspended_reason TEXT,
+    plan             TEXT NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'daily', 'watch')),
+    plan_until       INTEGER,
+    cadence          TEXT NOT NULL DEFAULT 'daily' CHECK (cadence IN ('daily', 'weekly', 'monthly')),
+    digest_hour      INTEGER CHECK (digest_hour BETWEEN 0 AND 23),
+    digest_weekday   INTEGER CHECK (digest_weekday BETWEEN 1 AND 7),
+    next_digest_at   INTEGER NOT NULL DEFAULT 0
+  );
+  INSERT INTO subscribers_new (id, email, created_at, locale, status, suspended_at, suspended_reason, plan, plan_until,
+      cadence, digest_hour, digest_weekday)
+    SELECT u.id, u.email, u.created_at, u.locale, u.status, u.suspended_at, u.suspended_reason, u.plan, u.plan_until,
+      CASE WHEN EXISTS (SELECT 1 FROM subscriptions s WHERE s.subscriber_id = u.id AND s.cadence = 'weekly')
+        AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.subscriber_id = u.id AND s.cadence <> 'weekly') THEN 'weekly' ELSE 'daily' END,
+      (SELECT s.digest_hour FROM subscriptions s WHERE s.subscriber_id = u.id AND s.digest_hour IS NOT NULL ORDER BY s.id LIMIT 1),
+      (SELECT s.digest_weekday FROM subscriptions s WHERE s.subscriber_id = u.id AND s.digest_weekday IS NOT NULL ORDER BY s.id LIMIT 1)
+    FROM subscribers u;
+  DROP TABLE subscribers;
+  ALTER TABLE subscribers_new RENAME TO subscribers;
+  CREATE INDEX subscribers_next ON subscribers(next_digest_at) WHERE status = 'active';
+  UPDATE subscriptions SET last_digest_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000
+    WHERE cadence = 'immediate' AND status = 'active';
+  ALTER TABLE feeds ADD COLUMN sponsored INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE publishers ADD COLUMN ceiling_notices INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE publishers ADD COLUMN ceiling_notice_at INTEGER;
+  `,
+  },
 ];
 
 export const SCHEMA_VERSION = 1 + MIGRATIONS.length;
@@ -243,10 +289,20 @@ export function openDb(path: string): Db {
   }
   for (; version < SCHEMA_VERSION; version++) {
     const next = version + 1;
-    transaction(db, () => {
-      db.exec(MIGRATIONS[next - 2]);
-      db.exec(`PRAGMA user_version = ${next}`);
-    });
+    const migration = MIGRATIONS[next - 2];
+    const sql = typeof migration === 'string' ? migration : migration.sql;
+    const keysOff = typeof migration !== 'string' && migration.foreignKeysOff;
+    // The pragma has no effect inside a transaction: set it before, check the keys after.
+    if (keysOff) db.exec('PRAGMA foreign_keys = OFF');
+    try {
+      transaction(db, () => {
+        db.exec(sql);
+        if (keysOff && db.prepare('PRAGMA foreign_key_check').all().length) throw new Error(`migration ${next}: foreign key check failed`);
+        db.exec(`PRAGMA user_version = ${next}`);
+      });
+    } finally {
+      if (keysOff) db.exec('PRAGMA foreign_keys = ON');
+    }
   }
   return db;
 }

@@ -1,6 +1,7 @@
 // Mensajes en español (internacional neutro, tratamiento de usted).
 
 import type { FeedErrorCode, Messages } from './en.ts';
+import type { Cadence } from '../model.ts';
 
 const feedErrors: Record<FeedErrorCode, string> = {
   'invalid-url': 'esta dirección no es válida.',
@@ -27,7 +28,7 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` :
 const days = (n: number) => plural(n, 'día', 'días');
 const updates = (n: number) => plural(n, 'novedad', 'novedades');
 const feedsCount = (n: number) => plural(n, 'fuente', 'fuentes');
-const kindAdj = (kind: 'daily' | 'weekly') => (kind === 'daily' ? 'diario' : 'semanal');
+const kindAdj = (kind: Cadence) => ({ daily: 'diario', weekly: 'semanal', monthly: 'mensual' })[kind];
 
 export const es: Messages = {
   langName: 'Español',
@@ -37,9 +38,9 @@ export const es: Messages = {
   languageSwitch: 'Idioma',
 
   cadence: {
-    immediate: 'un correo por cada novedad',
     daily: 'un resumen diario',
     weekly: 'un resumen semanal',
+    monthly: 'un resumen mensual',
   },
   weekdays: ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'],
   onWeekday: (day) => `los ${day}`,
@@ -94,6 +95,10 @@ export const es: Messages = {
   privacyLink: 'lo que hacemos con ella',
   subscribeTerms: 'Al suscribirse, acepta las',
   termsLink: 'condiciones de uso',
+  digestPromise: (trialDays, free) =>
+    free === null ? 'Un solo correo reúne las novedades de todas las fuentes que sigue; elige la frecuencia en "Mis suscripciones".'
+      : `Un solo correo reúne las novedades de todas las fuentes que sigue: ${trialDays > 0 ? `cada día durante sus primeros ${trialDays} días, luego ` : ''}${free}, o cada día con un plan de pago. Puede cambiarlo en "Mis suscripciones".`,
+  scheduleUntil: (now, until, then) => `${now} hasta el ${until}, luego ${then}`,
 
   feedErrorTitle: 'Fuente ilegible',
   feedErrorHeading: 'No se puede leer esta fuente',
@@ -106,7 +111,6 @@ export const es: Messages = {
     `${service} acepta fuentes Atom y RSS. Compruebe la dirección: suele terminar en .xml, /feed, /rss o /atom.`,
   invalidFeedUrl: 'La dirección de la fuente no es válida.',
   invalidEmail: 'Esta dirección de correo electrónico no parece válida.',
-  chooseCadence: 'Elija una frecuencia.',
   tooManyTitle: 'Demasiadas solicitudes',
   tooManyText: 'Vuelva a intentarlo dentro de una hora.',
   errorTitle: 'Error',
@@ -144,12 +148,11 @@ export const es: Messages = {
   unsubscribedText: 'No recibirá nada más de esta fuente. Si era su última suscripción, su dirección se ha borrado.',
   unsubscribedNote: '¿Ha sido un error? Basta con volver a suscribirse desde el sitio web de origen.',
 
-  stopDigestTitle: (kind) => (kind === 'daily' ? 'Cancelar el resumen diario' : 'Cancelar el resumen semanal'),
-  stopDigestText: (kind, n) =>
-    `¿Cancelar el resumen ${kindAdj(kind)}? Reúne ${feedsCount(n)}:`,
+  stopDigestTitle: 'Cancelar su resumen',
+  stopDigestText: (n) => `¿Cancelar su resumen? Reúne ${feedsCount(n)}:`,
   stopDigestButton: 'Cancelar este resumen',
-  stopDigestOther: 'Sus demás suscripciones no se ven afectadas. Para darse de baja de una sola fuente, use el enlace que aparece debajo de ella en el correo, o:',
-  stoppedDigestText: 'Ya no recibirá este resumen. Si contenía sus últimas suscripciones, su dirección se ha borrado.',
+  stopDigestOther: 'Para darse de baja de una sola fuente, use el enlace que aparece debajo de ella en el correo, o:',
+  stoppedDigestText: 'Ya no recibirá este resumen: sus suscripciones se han cancelado y su dirección se ha borrado.',
 
   accountTitle: 'Mis suscripciones',
   accountRequestText: 'Sin contraseña: escriba su dirección y recibirá un enlace, válido durante 24 horas, que abre sus suscripciones.',
@@ -159,15 +162,8 @@ export const es: Messages = {
   accountAddress: (email) => `Dirección: ${email}`,
   accountNone: 'Ninguna suscripción.',
   accountColFeed: 'Fuente',
-  accountColCadence: 'Frecuencia',
-  accountColWhen: 'Cuándo',
   accountPending: 'pendiente de confirmación',
-  accountAsPublished: 'en cuanto se publica',
-  accountChange: 'Cambiar',
   accountStop: 'Dar de baja',
-  accountCadenceAria: (feed) => `Frecuencia para ${feed}`,
-  accountHourAria: (feed) => `Hora del resumen para ${feed}`,
-  accountDayAria: (feed) => `Día del resumen para ${feed}`,
   watchPlanName: 'Watch',
   accountPlan: (plan) => `Plan ${plan}`,
   accountWatchHeading: 'Filtros y pausas',
@@ -194,6 +190,15 @@ export const es: Messages = {
   accountDeleteButton: 'Darme de baja de todo y borrar mi dirección',
   accountErasedTitle: 'Dirección borrada',
   accountErasedText: 'Todas sus suscripciones se han cancelado y su dirección se ha borrado.',
+  accountDigestHeading: 'Su resumen',
+  accountDigestNow: (schedule) => `Recibe ${schedule}, que reúne todas sus fuentes.`,
+  accountDailyNeedsPlan: (then) => `El resumen diario forma parte de un plan de pago: mientras tanto, recibe ${then}.`,
+  accountHourLabel: 'Hora',
+  accountDayLabel: 'Día del resumen semanal',
+  accountMonthlyNote: 'Un resumen mensual llega el primer día de cada mes.',
+  accountDigestSave: 'Guardar',
+  accountPlansLink: 'Ver los planes',
+  dailyPlanName: 'Diario',
 
   publishersTitle: 'Editores',
   publishersHeading: 'Ofrezca sus novedades por correo electrónico',
@@ -219,7 +224,7 @@ export const es: Messages = {
     `cabeceras ETag o Last-Modified respetadas: ${service} lee su fuente aproximadamente cada ${minutes === 1 ? 'minuto' : `${minutes} minutos`}, una sola vez sea cual sea el número de suscriptores.`,
   ],
 
-  cadenceShort: { immediate: 'Por novedad', daily: 'Diario', weekly: 'Semanal' },
+  cadenceShort: { daily: 'Diario', weekly: 'Semanal', monthly: 'Mensual' },
   planNames: { free: 'Gratuito', pro: 'Pro', business: 'Business' },
   publisherSignInHeading: 'Espacio de editor',
   publisherSignInText: 'Verifique su dominio para mostrar su nombre y un texto de bienvenida en la página de suscripción de sus fuentes, y para ver cuántas personas las siguen. Sin contraseña: le enviamos un enlace por correo electrónico.',
@@ -438,21 +443,34 @@ export const es: Messages = {
 
   mail: {
     via: (feed, service) => `${feed} vía ${service}`,
-    read: 'Leer',
-    readOn: (host) => `Leer en ${host}`,
     footerWhy: (feed, url) => `Recibe este correo porque esta dirección está suscrita a las novedades de "${feed}" (${url}).`,
     footerWhyShort: (feed) => `Recibe este correo porque esta dirección está suscrita a las novedades de "${feed}".`,
     footerUnsubscribe: 'Darse de baja con un clic',
     footerManage: 'Gestionar sus suscripciones',
     footerNoTracking: (service) => `${service} no rastrea la apertura de sus correos ni los clics en sus enlaces.`,
-    digestHeading: { daily: 'Las novedades de hoy', weekly: 'Las novedades de esta semana', burst: (n) => `${updates(n)} a la vez` },
+    digestHeading: { daily: 'Las novedades de hoy', weekly: 'Las novedades de esta semana', monthly: 'Las novedades de este mes' },
     count: (n) => updates(n),
     mergedSubject: (kind, n, feeds) =>
       `Su resumen ${kindAdj(kind)}: ${updates(n)} de ${feedsCount(feeds)}`,
     mergedUnsubscribeFeed: 'Darse de baja de esta fuente',
     mergedWhy: (feeds, kind) =>
       `Recibe este resumen ${kindAdj(kind)} porque esta dirección está suscrita a ${feeds === 1 ? 'esta fuente' : `estas ${feeds} fuentes`}.`,
-    mergedStop: (kind) => `Cancelar este resumen ${kindAdj(kind)}`,
+    mergedStop: 'Cancelar este resumen (todas estas fuentes)',
+    moreOn: (n, host) => `${n === 1 ? '1 más' : `${n} más`} en ${host}`,
+    trialEnds: (date, then) => `Sus resúmenes diarios gratuitos terminan el ${date}; después, recibirá ${then}.`,
+    dailyNeedsPlan: (then) => `Pidió un resumen diario: forma parte de un plan de pago, así que recibe ${then}.`,
+    keepDaily: 'Recibir un resumen diario',
+    ceilingSubject: (service) => `Su plan de ${service} y su número de suscriptores`,
+    ceilingBody: (p) => `Hola:
+
+Sus fuentes tienen ahora ${p.subscribers} suscriptores. Su plan ${p.plan} ofrece un resumen diario
+a sus ${p.ceiling} primeros suscriptores; los demás reciben ahora sus novedades según su propio
+plan (un resumen semanal para la mayoría). Todos siguen recibiendo cada novedad.
+
+Para ofrecer un resumen diario a todos sus suscriptores, escriba a ${p.contact}.
+
+--
+${p.service}`,
     removedSubject: (feed) => `"${feed}" ya no está disponible`,
     removedBody: (p) => `Hola:
 

@@ -38,7 +38,7 @@ describe('blocks', () => {
 
     const again = await loadFeedCached(ctx, `${base}/feed.xml`);
     assert.equal(!again.ok && again.code, 'blocked');
-    const sub = await requestSubscription(ctx, { email: 'c@example.org', feedUrl: `${base}/feed.xml`, cadence: 'immediate', ip: '192.0.2.1', locale: 'en' });
+    const sub = await requestSubscription(ctx, { email: 'c@example.org', feedUrl: `${base}/feed.xml`, ip: '192.0.2.1', locale: 'en' });
     assert.deepEqual(sub, { kind: 'feed-error', code: 'blocked' });
     assert.equal(listBlocks(ctx).feeds[0].reason, 'court order 123');
   });
@@ -58,7 +58,7 @@ describe('blocks', () => {
     ctx.db.prepare("INSERT INTO subscribers (email, created_at) VALUES ('x@example.org', 0)").run();
     assert.equal(blockAddress(ctx, 'X@Example.org'), true);
     assert.equal(ctx.db.prepare('SELECT COUNT(*) AS n FROM subscribers').get()?.n, 0);
-    const r = await requestSubscription(ctx, { email: 'x@example.org', feedUrl: `${base}/feed.xml`, cadence: 'immediate', ip: '192.0.2.2', locale: 'en' });
+    const r = await requestSubscription(ctx, { email: 'x@example.org', feedUrl: `${base}/feed.xml`, ip: '192.0.2.2', locale: 'en' });
     assert.deepEqual(r, { kind: 'sent' }, 'same answer, nothing sent');
     await flushSends();
     assert.equal(ctx.mailer.messages.length, 0);

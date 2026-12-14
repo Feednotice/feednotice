@@ -72,8 +72,8 @@ Once verified (and checked again every 30 days):
 
 - the publisher's name and welcome text appear on the subscribe page of every feed of that
   domain and its subdomains;
-- the space shows confirmed subscriptions per feed and cadence, never an address and never a
-  number below 5.
+- the space shows confirmed subscriptions per feed, and how often their readers chose to get
+  their digest, never an address and never a number below 5.
 
 Opening a space means accepting the service's terms of use (`/terms`), which include a part for
 publishers. The split per cadence is hidden when a column would hold a small number. Nothing in
@@ -92,7 +92,12 @@ A paid plan adds:
 - **the welcome text in the confirmation email**, set apart under "A word from <name>:";
 - **week by week**: subscriptions confirmed and readers who left (unsubscribed, or erased their
   address), per feed and per week, for feeds followed by at least 5 people. Weeks start on Monday
-  in the service's time zone; counts are kept about a year.
+  in the service's time zone; counts are kept about a year;
+- **daily digests for their readers**: readers who asked for a daily digest get the publisher's
+  feeds daily even without a paid plan of their own, for the first `SPONSOR_CEILING_PRO` (or
+  `_BUSINESS`) subscribers of all the publisher's feeds, by date of confirmation. Above it, the
+  others get their own plan's cadence, and the publisher is told by email (twice, a month
+  apart). Readers who chose weekly or monthly keep their choice.
 
 When the plan ends, these extras stop at once. The name, welcome text on the page, counts and
 every subscription stay: readers are never affected by a publisher's plan.

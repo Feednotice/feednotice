@@ -9,7 +9,8 @@ import { after, before, describe, it } from 'node:test';
 import { runCycle } from '../src/cycle.ts';
 import { createServer } from '../src/web/server.ts';
 import { recipientTagger } from '../src/mail/mailer.ts';
-import { fixture, makeCtx, MINUTE } from './helpers.ts';
+import { slotStart } from '../src/schedule.ts';
+import { DAY, fixture, makeCtx, MINUTE } from './helpers.ts';
 
 const ctx = makeCtx({ webhookSecret: 'hook-secret' });
 let feedXml = fixture('civic-99001.xml');
@@ -132,13 +133,14 @@ describe('end-to-end journey', () => {
   });
 
   it('sends a confirmation email, and nothing else', async () => {
-    const r = await post('/s', { feed: feedUrl, email: ' Habitante@Exemple.FR ', cadence: 'immediate', lang: 'en' });
+    const r = await post('/s', { feed: feedUrl, email: ' Habitante@Exemple.FR ', lang: 'en' });
     assert.equal(r.status, 200);
     assert.match(r.body, /Check your inbox/);
     assert.equal(ctx.mailer.messages.length, 1);
     const mail = ctx.mailer.messages[0];
     assert.equal(mail.to, 'habitante@exemple.fr');
     assert.match(mail.subject, /^Confirm your subscription/);
+    assert.match(mail.text, /How often: a daily digest until 1 October 2026, then a weekly digest\./);
     assert.doesNotMatch(mail.raw, /List-Unsubscribe/);
     confirmPath = linkIn(mail.text, 'c');
     const sub = ctx.db.prepare('SELECT status FROM subscriptions').get() as { status: string };
@@ -166,22 +168,27 @@ describe('end-to-end journey', () => {
     assert.equal((ctx.db.prepare('SELECT status FROM subscriptions').get() as { status: string }).status, 'active');
   });
 
-  it('sends what appeared since the request, each entry once', async () => {
+  it('sends what appeared since the request in the next daily digest, each entry once', async () => {
     feedXml = feedXml.replace('<entry>', `${NEW_ENTRY}\n<entry>`);
     ctx.clock.t += 61 * MINUTE;
     await runCycle(ctx);
-    assert.deepEqual(ctx.mailer.messages.slice(1).map((m) => m.subject), ['Délibération — Brouillon de l’eau 2027', 'Délibération — Tarifs de l’eau 2027']);
-    const mail = ctx.mailer.messages[2];
+    assert.equal(ctx.mailer.messages.length, 1, 'nothing before 7:00');
+    ctx.clock.t = slotStart(ctx.now() + DAY, ctx.config.timeZone, 7, 'daily', 1) + MINUTE;
+    await runCycle(ctx);
+    assert.equal(ctx.mailer.messages.length, 2);
+    const mail = ctx.mailer.messages[1];
+    assert.match(mail.subject, /^Today's updates \(2 updates\)/);
+    assert.match(mail.text, /Délibération — Brouillon de l’eau 2027[\s\S]*Délibération — Tarifs de l’eau 2027/);
     assert.match(mail.text, /2,10 €/);
-    assert.match(mail.text, /Read: https:\/\/civic\.example\/commune\/99001#deliberations/);
+    assert.match(mail.text, /https:\/\/civic\.example\/commune\/99001#deliberations/);
     // The feed is read again later, identical but with changed dates: nothing goes out again.
     feedXml = feedXml.replaceAll('2026-09-07T00:00:00Z', '2026-09-26T00:00:00Z');
-    ctx.clock.t += 61 * MINUTE;
+    ctx.clock.t += DAY;
     await runCycle(ctx);
-    assert.equal(ctx.mailer.messages.length, 3);
+    assert.equal(ctx.mailer.messages.length, 2);
   });
 
-  it('opens the account by magic link, where cadence and language can change', async () => {
+  it('opens the account by magic link, where the digest and language can change', async () => {
     const r = await post('/account', { email: 'habitante@exemple.fr' });
     assert.equal(r.status, 200);
     const mail = ctx.mailer.messages.at(-1);
@@ -190,10 +197,11 @@ describe('end-to-end journey', () => {
     const manage = linkIn(mail.text, 'm');
     const page = await get(manage);
     assert.match(page.body, /Civic — Saint-Exemple/);
-    const subId = /name="subscription" value="(\d+)"/.exec(page.body)?.[1] as string;
-    const changed = await post(manage, { action: 'cadence', subscription: subId, cadence: 'weekly' });
+    assert.match(page.body, /<h2>Your digest<\/h2>/);
+    assert.match(page.body, /You get a daily digest until 1 October 2026, then a weekly digest, gathering all your feeds\./);
+    const changed = await post(manage, { action: 'schedule', cadence: 'weekly', hour: '18', day: '5' });
     assert.equal(changed.status, 303);
-    assert.equal((ctx.db.prepare('SELECT cadence FROM subscriptions').get() as { cadence: string }).cadence, 'weekly');
+    assert.deepEqual({ ...(ctx.db.prepare('SELECT cadence, digest_hour, digest_weekday FROM subscribers').get() as object) }, { cadence: 'weekly', digest_hour: 18, digest_weekday: 5 });
     // Switching the account page to French switches the emails too.
     const fr = await get(`${manage}?lang=fr`);
     assert.match(fr.body, /Mes abonnements/);
@@ -206,7 +214,7 @@ describe('end-to-end journey', () => {
   });
 
   it('unsubscribes in one click (RFC 8058) and erases the address', async () => {
-    const lastEntryMail = ctx.mailer.messages[2];
+    const lastEntryMail = ctx.mailer.messages[1];
     const header = /^List-Unsubscribe: <([^>]+)>$/m.exec(lastEntryMail.raw)?.[1] as string;
     const r = await post(pathOf(header), 'List-Unsubscribe=One-Click');
     assert.equal(r.status, 200);
@@ -219,7 +227,7 @@ describe('end-to-end journey', () => {
   it('cannot be used to flood an address with confirmations', async () => {
     const before = ctx.mailer.messages.length;
     for (let i = 0; i < 5; i++) {
-      const r = await post('/s', { feed: feedUrl, email: 'cible@exemple.fr', cadence: 'daily' });
+      const r = await post('/s', { feed: feedUrl, email: 'cible@exemple.fr' });
       assert.equal(r.status, 200);
     }
     assert.equal(ctx.mailer.messages.length - before, 3);
@@ -235,7 +243,7 @@ describe('end-to-end journey', () => {
       db.prepare("INSERT INTO subscriptions (subscriber_id, feed_id, cadence, status, created_at) VALUES (?, ?, 'weekly', 'active', 0)").run(id, feedId);
     }
     const before = ctx.mailer.messages.length;
-    const r = await post('/s', { feed: feedUrl, email: 'collector@exemple.fr', cadence: 'daily' });
+    const r = await post('/s', { feed: feedUrl, email: 'collector@exemple.fr' });
     assert.equal(r.status, 200);
     assert.match(r.body, /Check your inbox/);
     assert.equal(ctx.mailer.messages.length, before);

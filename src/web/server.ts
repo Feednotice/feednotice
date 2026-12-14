@@ -13,13 +13,15 @@ import { unsubscribeUrl } from '../mail/render.ts';
 import { allow, HOUR } from '../ratelimit.ts';
 import {
   confirmSubscription, deleteSubscriber, digestFeeds, getSubscriber, getSubscription, handleMailEvent, isCadence,
-  listSubscriptions, requestManageLink, requestSubscription, setCadence, setDigestSchedule, setLocale,
+  listSubscriptions, requestManageLink, requestSubscription, setLocale, setSchedule,
   stopDigests, unsubscribe, type MailEventType,
 } from '../subscriptions.ts';
 import {
   addDomain, defaultLogoDeps, defaultVerifyDeps, deletePublisher, effectivePlan, listDomains, logoImage, logoPath, openPublisher,
   publisherForLoadedFeed, publisherGrowth, publisherStats, removeDomain, requestPublisherLink, setLogo, updateProfile, verifyDomain,
 } from '../publishers.ts';
+import type { SubscriberRow } from '../model.ts';
+import { allowsDaily, describeSchedule } from '../schedule.ts';
 import { count } from '../stats.ts';
 import { readerHasWatch, setFilters, setPause } from '../watch.ts';
 import { fingerprint, verifyEmailToken, verifyToken } from '../tokens.ts';
@@ -232,8 +234,7 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
     const p = v.page(config, brand, locale(form.get('lang')));
     const feedUrl = form.get('feed') ?? '';
     const email = form.get('email') ?? '';
-    const cadence = form.get('cadence') ?? 'immediate';
-    const outcome = await requestSubscription(ctx, { email, feedUrl, cadence, ip: clientIp(ctx, req), locale: p.locale });
+    const outcome = await requestSubscription(ctx, { email, feedUrl, ip: clientIp(ctx, req), locale: p.locale });
     if (outcome.kind === 'sent') return send(res, 200, v.checkMailboxPage(p));
     if (outcome.kind === 'rate-limited') return send(res, 429, v.messagePage(p, p.m.tooManyTitle, p.m.tooManyText));
     if (outcome.kind === 'invalid-feed-url') return send(res, 422, v.feedErrorPage(p, feedUrl, p.m.invalidFeedUrl));
@@ -244,8 +245,7 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
     }
     const loaded = await loadFeedCached(ctx, normalizeFeedUrl(feedUrl) as string);
     if (!loaded.ok) return send(res, 422, v.feedErrorPage(p, feedUrl, p.m.feedError(loaded.code)));
-    const error = outcome.kind === 'invalid-email' ? p.m.invalidEmail : p.m.chooseCadence;
-    return send(res, 422, v.subscribePage(p, loaded.url, loaded.feed, { email, cadence, error, publisher: brandingFor(ctx, loaded) }));
+    return send(res, 422, v.subscribePage(p, loaded.url, loaded.feed, { email, error: p.m.invalidEmail, publisher: brandingFor(ctx, loaded) }));
   }
 
   // --- Confirmation (double opt-in) ---
@@ -257,7 +257,8 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
       const p = v.page(config, brand, locale(explicitLang, sub?.locale), here);
       if (!sub) return send(res, 404, v.messagePage(p, p.m.expiredTitle, p.m.confirmExpiredText));
       if (sub.status === 'active') return send(res, 200, v.confirmedPage(p, sub.feed.title, unsubscribeUrl(config, sub.id)));
-      return send(res, 200, v.confirmPage(p, path, sub.feed.title, sub.cadence));
+      const reader = getSubscriber(ctx, sub.subscriber_id) as SubscriberRow;
+      return send(res, 200, v.confirmPage(p, path, sub.feed.title, describeSchedule(config, p.locale, reader, now)));
     }
     if (method === 'POST') {
       const form = await readForm(req);
@@ -290,24 +291,25 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
   }
 
   // --- Stop a merged digest (every feed it gathers): same GET/POST pattern, RFC 8058 included ---
-  m = /^\/u\/(daily|weekly)\/([\w.-]+)$/.exec(path);
+  // Links of digests sent before schema 8 named their cadence; they stop the whole digest too.
+  m = /^\/u\/(digest|daily|weekly)\/([\w.-]+)$/.exec(path);
   if (m) {
-    const kind = m[1] as 'daily' | 'weekly';
-    const id = verifyToken(config.secret, kind === 'daily' ? 'stop-daily' : 'stop-weekly', m[2], now);
+    const purpose = ({ digest: 'stop-digest', daily: 'stop-daily', weekly: 'stop-weekly' } as const)[m[1] as 'digest' | 'daily' | 'weekly'];
+    const id = verifyToken(config.secret, purpose, m[2], now);
     const subscriber = id ? getSubscriber(ctx, id) : null;
     if (method === 'POST') {
       const form = await readForm(req).catch(() => new URLSearchParams());
       const p = v.page(config, brand, locale(form.get('lang'), subscriber?.locale));
       if (!id) return send(res, 404, v.messagePage(p, p.m.invalidUnsubscribeTitle, p.m.invalidUnsubscribeText));
-      stopDigests(ctx, id, kind);
+      stopDigests(ctx, id);
       return send(res, 200, v.stoppedDigestPage(p));
     }
     if (method === 'GET') {
       const p = v.page(config, brand, locale(explicitLang, subscriber?.locale), here);
       if (!id) return send(res, 404, v.messagePage(p, p.m.invalidUnsubscribeTitle, p.m.invalidUnsubscribeText));
-      const feeds = subscriber ? digestFeeds(ctx, subscriber.id, kind) : [];
+      const feeds = subscriber ? digestFeeds(ctx, subscriber.id) : [];
       if (feeds.length === 0) return send(res, 200, v.stoppedDigestPage(p));
-      return send(res, 200, v.stopDigestPage(p, path, kind, feeds));
+      return send(res, 200, v.stopDigestPage(p, path, feeds));
     }
   }
 
@@ -334,6 +336,7 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
       if (isLocale(explicitLang) && explicitLang !== subscriber.locale) setLocale(ctx, subscriber.id, explicitLang);
       return send(res, 200, v.accountPage(p, path, subscriber.email, listSubscriptions(ctx, subscriber.id), {
         now, watch: readerHasWatch(subscriber, now), planUntil: subscriber.plan_until, result: url.searchParams.get('result'),
+        digest: accountDigest(ctx, p.locale, subscriber, now),
       }));
     }
     if (method === 'POST') {
@@ -348,16 +351,14 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
       }
       const owned = listSubscriptions(ctx, subscriber.id).some((s) => s.id === subId);
       if (owned && action === 'stop') unsubscribe(ctx, subId);
-      if (owned && action === 'cadence') {
-        const cadence = form.get('cadence');
-        if (isCadence(cadence)) setCadence(ctx, subscriber.id, subId, cadence);
-      }
-      if (owned && action === 'schedule') {
-        const hour = Number(form.get('hour'));
-        const weekday = form.has('day') ? Number(form.get('day')) : null;
-        setDigestSchedule(ctx, subscriber.id, subId, hour, weekday);
-      }
       let result = '';
+      if (action === 'schedule') {
+        const cadence = form.get('cadence');
+        const hour = form.has('hour') ? Number(form.get('hour')) : null;
+        const weekday = form.has('day') ? Number(form.get('day')) : null;
+        setSchedule(ctx, subscriber.id, isCadence(cadence) ? cadence : null, hour, weekday);
+        result = 'saved';
+      }
       if (owned && readerHasWatch(subscriber, now) && action === 'filters') {
         result = setFilters(ctx, subscriber.id, subId, form.get('include') ?? '', form.get('exclude') ?? '');
       }
@@ -489,4 +490,17 @@ function sitemap(config: Ctx['config'], brand: Brand): string {
 ${paths.flatMap((path) => LOCALES.map((l) => `<url><loc>${xml(at(path, l))}</loc>${LOCALES.map((a) => `<xhtml:link rel="alternate" hreflang="${a}" href="${xml(at(path, a))}"/>`).join('')}</url>`)).join('\n')}
 </urlset>
 `;
+}
+
+/** The reader's digest settings, as the account page shows them. */
+function accountDigest(ctx: Ctx, locale: Locale, u: SubscriberRow, now: number): v.AccountDigest {
+  const { config } = ctx;
+  return {
+    cadence: u.cadence,
+    hour: u.digest_hour ?? config.digestHour,
+    weekday: u.digest_weekday ?? config.digestWeekday,
+    description: describeSchedule(config, locale, u, now),
+    needsPlan: u.cadence === 'daily' && !allowsDaily(config, u, now),
+    upgradeUrl: config.upgradeUrl,
+  };
 }
