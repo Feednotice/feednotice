@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { loadConfig } from '../src/config.ts';
 import type { Ctx } from '../src/context.ts';
 import { openDb, transaction } from '../src/db.ts';
-import { sendDigests, sendImmediate } from '../src/delivery.ts';
+import { sendDigests } from '../src/delivery.ts';
 import { sendDeadFeedNotices } from '../src/deadfeeds.ts';
 import type { ParsedEntry } from '../src/feed/parse.ts';
 import { ingestEntries } from '../src/ingest.ts';
@@ -71,17 +71,16 @@ time('create feeds and their backlog (first read)', () => {
   for (let f = 1; f <= FEEDS; f++) ingestEntries(db, f, Array.from({ length: ENTRIES_PER_FEED }, (_, i) => entry(f, i + 1)), 0, { baseline: true });
 });
 time('create subscribers and subscriptions', () => {
-  const sub = db.prepare('INSERT INTO subscribers (email, locale, created_at) VALUES (?, ?, 0)');
-  const subn = db.prepare("INSERT OR IGNORE INTO subscriptions (subscriber_id, feed_id, cadence, status, created_at, confirmed_at) VALUES (?, ?, ?, 'active', 0, 0)");
+  // Readers past their trial: 70% ask for daily digests (5% of all readers pay for them), 25%
+  // weekly, 5% monthly.
+  const sub = db.prepare('INSERT INTO subscribers (email, locale, created_at, cadence, plan) VALUES (?, ?, 0, ?, ?)');
+  const subn = db.prepare("INSERT OR IGNORE INTO subscriptions (subscriber_id, feed_id, cadence, status, created_at, confirmed_at) VALUES (?, ?, 'daily', 'active', 0, 0)");
   transaction(db, () => {
     for (let s = 1; s <= SUBSCRIBERS; s++) {
-      sub.run(`reader${s}@example.org`, s % 4 === 0 ? 'fr' : 'en');
+      const r = Math.random();
+      sub.run(`reader${s}@example.org`, s % 4 === 0 ? 'fr' : 'en', r < 0.7 ? 'daily' : r < 0.95 ? 'weekly' : 'monthly', r < 0.05 ? 'daily' : 'free');
       // Popular feeds get more readers (a rough power law).
-      for (let k = 0; k < SUBS_PER_READER; k++) {
-        const feed = 1 + Math.floor(FEEDS * Math.random() ** 3);
-        const r = Math.random();
-        subn.run(s, feed, r < 0.6 ? 'immediate' : r < 0.9 ? 'daily' : 'weekly');
-      }
+      for (let k = 0; k < SUBS_PER_READER; k++) subn.run(s, 1 + Math.floor(FEEDS * Math.random() ** 3));
     }
   });
 });
@@ -89,7 +88,7 @@ console.log(`  database: ${(statSync(dbPath).size / 1e6).toFixed(0)} MB, ${(db.p
 
 // --- Every minute -------------------------------------------------------------------------
 clock.t += 10 * 60_000;
-await timeAsync('round with nothing new: immediate sending', () => sendImmediate(ctx));
+await timeAsync('first round: every reader looked at once (no slot due)', () => sendDigests(ctx));
 await timeAsync('round with nothing new: digests (no slot due)', () => sendDigests(ctx));
 await timeAsync('round with nothing new: dead-feed notices', () => sendDeadFeedNotices(ctx));
 
@@ -97,15 +96,12 @@ await timeAsync('round with nothing new: dead-feed notices', () => sendDeadFeedN
 time('new entries: 10% of the feeds publish one (ingest)', () => {
   for (let f = 1; f <= FEEDS; f += 10) ingestEntries(db, f, Array.from({ length: ENTRIES_PER_FEED + 1 }, (_, i) => entry(f, i)), clock.t, { baseline: false });
 });
-sent = 0;
-const imm = await timeAsync('immediate sending of those entries', () => sendImmediate(ctx));
-console.log(`  ${imm.mails.toLocaleString('en')} emails rendered and handed over (${sent.toLocaleString('en')} sends)`);
 
-// --- Digest time: 7:00 in Paris, every daily digest is due ------------------------------
+// --- Digest time: Monday 7:00 in Paris, daily and weekly digests are due -----------------
 clock.t = Date.UTC(2026, 10, 2, 6, 1);
 sent = 0;
-const dig = await timeAsync('7:00 digests (daily and weekly, merged per reader)', () => sendDigests(ctx));
-console.log(`  ${dig.mails.toLocaleString('en')} digests, ${dig.entries.toLocaleString('en')} entries`);
+const dig = await timeAsync('7:00 digests (daily and weekly, one per reader)', () => sendDigests(ctx));
+console.log(`  ${dig.mails.toLocaleString('en')} digests, ${dig.entries.toLocaleString('en')} entries (${sent.toLocaleString('en')} sends)`);
 await timeAsync('next minute: digests again (nothing due)', () => sendDigests(ctx));
 
 // --- Steady state: two weeks of daily entries on every feed, all delivered ----------------
@@ -117,12 +113,11 @@ time('steady state: 14 days of entries, all delivered (setup)', () => {
     }
     db.prepare(`INSERT OR IGNORE INTO deliveries (subscription_id, entry_id, status, attempts, updated_at)
       SELECT s.id, e.id, 'sent', 1, e.first_seen_at FROM subscriptions s JOIN entries e ON e.feed_id = s.feed_id AND e.baseline = 0`).run();
-    db.prepare("UPDATE subscriptions SET last_digest_at = ? WHERE cadence <> 'immediate'").run(clock.t - 60_000);
+    db.prepare('UPDATE subscriptions SET last_digest_at = ?').run(clock.t - 60_000);
   });
 });
 console.log(`  ${(db.prepare('SELECT COUNT(*) AS n FROM deliveries').get() as { n: number }).n.toLocaleString('en')} delivery records`);
 clock.t += 60_000;
-await timeAsync('steady state: round with nothing new, immediate', () => sendImmediate(ctx));
 await timeAsync('steady state: round with nothing new, digests', () => sendDigests(ctx));
 
 // --- Requests and nightly work ------------------------------------------------------------

@@ -4,6 +4,29 @@ Versions follow [semantic versioning](https://semver.org): a database schema cha
 setting that must be changed is called out under **Upgrading**. Images:
 `ghcr.io/feednotice/feednotice`, `-mta`, `-backup`, tagged with the version.
 
+## Unreleased
+
+**Upgrading**: the database schema goes from 7 to 8 at start-up. **Breaking**: there are no
+more emails per item; every reader gets one digest gathering all their feeds. Each reader keeps
+daily digests if any of their subscriptions was per item or daily, otherwise weekly; the hour
+and day of their first subscription that had one become theirs. Readers older than
+`TRIAL_DAYS` (30) without a paid plan then get `FREE_CADENCE` (weekly) instead of daily: set
+`FREE_CADENCE=daily` to keep daily digests for everyone. `BURST_LIMIT` is gone. The first round
+after the upgrade looks at every reader once (about 16 s for 100,000).
+
+- **One digest per reader**: daily, weekly or monthly (on the 1st), at the hour and day the
+  reader picks on their account page; the subscribe page no longer asks.
+- **Reader plans**: `reader plan <email> daily` gives daily digests; `watch` gives them too, with
+  filters and pauses. New readers get daily digests for `TRIAL_DAYS`, announced in the digests
+  of the last week; `UPGRADE_URL` is linked from digests and the account page.
+- **Sponsored feeds**: `feed sponsor <url> on` sends a feed daily to all its readers; a publisher
+  with a paid plan sponsors their feeds up to `SPONSOR_CEILING_PRO` / `_BUSINESS` subscribers,
+  and is told by email past it.
+- **Short digests**: at most `DIGEST_MAX_PER_FEED` (10) entries per feed, then "N more on
+  <site>"; past `DIGEST_MAX_BYTES`, summaries are left out.
+- The digest's one-click link stops the whole digest (`/u/digest/…`); older links still work.
+- Publisher counts and the operator report count readers by the cadence they chose.
+
 ## 0.4.0 (2026-11-22)
 
 **Upgrading**: the database schema goes from 5 to 7 at start-up (publisher plans, logos and

@@ -1,8 +1,9 @@
 # FeedNotice
 
 Email updates for any Atom or RSS feed. A reader follows a plain link next to the feed, sees
-what they are about to follow, enters an address and confirms. From then on they get each new
-entry, or a daily or weekly digest. No account, no password, no JavaScript, no tracking.
+what they are about to follow, enters an address and confirms. From then on they get one
+digest gathering all the feeds they follow: daily, weekly or monthly. No account, no password,
+no JavaScript, no tracking.
 English and French; German and Spanish awaiting review.
 
 FeedNotice is self-hosted: one small server runs the web app, a send-only mail server and an
@@ -22,11 +23,17 @@ HTTPS proxy, all in Docker.
 ## What it does
 
 - **Subscribe by link**: `https://your.site/s?feed=<feed URL>` shows the feed's title and three
-  latest entries, then asks for an address and a cadence. A website's address works too: the
+  latest entries, then asks for an address. A website's address works too: the
   feeds it announces are found.
 - **Double opt-in** for everyone; a button (POST) behind every emailed link, so mail scanners
   cannot confirm or unsubscribe by following links.
-- **Each entry, or a digest**: daily or weekly, at the hour and day each subscriber picks.
+- **One digest per reader**: one email gathers all the feeds a reader follows, a section per
+  feed, daily, weekly or monthly, at the hour and day they pick. Past 10 entries a feed links to
+  its website; a very long digest drops its summaries.
+- **Reader plans**: daily digests come with a paid plan (`daily`, or `watch` which adds filters),
+  set by the operator; new readers get them free for 30 days, then the free cadence (weekly by
+  default, or daily for everyone: `FREE_CADENCE`). A feed can be sponsored: its readers get it
+  daily, by the operator's choice or a paying publisher's, within their plan's ceiling.
 - **Never twice**: deduplication survives identifier changes, http/https moves and feeds that
   drop and re-add entries; sending is "at most once".
 - **One-click unsubscribe** in every email (body link and RFC 8058 headers); the address is
@@ -34,8 +41,6 @@ HTTPS proxy, all in Docker.
 - **Polite reading**: one read per feed whatever the number of subscribers, conditional
   requests, backoff, WebSub when the feed has a hub, and a `/robot` page for publishers.
 - **Deliverability**: DKIM signing, bounce handling through the bundled MTA, warm-up caps.
-- **One digest per reader**: digests due at the same time arrive as one email, a section per
-  feed.
 - **Filters and pauses** (a paid plan for readers, set by the operator): only the entries with
   given words, never those with others; a feed paused for a week or until resumed.
 - **Dead feeds**: when a feed stops answering, its subscribers are told; it is retried daily and
@@ -96,7 +101,8 @@ in the email dropped into `data/outbox/`. Add `&lang=fr` for French.
 | `node src/cli.ts doctor` | checks settings, DNS (A, PTR, MX, SPF, DKIM, DMARC), port 25, HTTPS, Spamhaus |
 | `node src/cli.ts block feed\|domain\|address <value> [reason]` | stops carrying a feed or a whole domain (subscribers told, subscriptions ended), or never writes to an address again; `unblock …` undoes, `blocks` lists |
 | `node src/cli.ts publisher plan <email\|domain> free\|pro\|business [until YYYY-MM-DD]` | gives a publisher a paid plan (logo, welcome in the confirmation email, week by week), with an optional end date; `publishers` lists who has what |
-| `node src/cli.ts reader plan <email> free\|watch [until YYYY-MM-DD]` | gives a reader the paid "watch" plan: keyword filters and pauses per feed, with an optional end date |
+| `node src/cli.ts reader plan <email> free\|daily\|watch [until YYYY-MM-DD]` | gives a reader a paid plan: daily digests (`daily`), plus keyword filters and pauses per feed (`watch`), with an optional end date |
+| `node src/cli.ts feed sponsor <feed url> on\|off` | every reader of the feed gets it daily (the operator's own sites, say); `feeds sponsored` lists them |
 | `node src/cli.ts stats [days]` | counters per day (default 14): sent, bounces, complaints, subscriptions; current state |
 
 In Docker: `docker compose exec app node src/cli.ts <command>`.
@@ -130,7 +136,11 @@ lists them with example values.
 | `POLL_INTERVAL_MINUTES` | `30` | bounded to 15–60 |
 | `PENDING_TTL_DAYS`, `SUSPENDED_TTL_DAYS` | `7`, `90` | erasure of unconfirmed requests and suspended addresses |
 | `DIGEST_HOUR`, `DIGEST_WEEKDAY`, `TIME_ZONE` | `7`, `1` (Monday), `Europe/Paris` | default digest schedule; subscribers can choose their own |
-| `BURST_LIMIT` | `5` | above this, new entries from one read go out as one email |
+| `FREE_CADENCE` | `weekly` | what a reader without a paid plan gets when they ask for daily digests, after the trial: `weekly`, `monthly`, or `daily` (daily for everyone) |
+| `TRIAL_DAYS` | `30` | new readers get daily digests for this long (`0`: no trial) |
+| `DIGEST_MAX_PER_FEED`, `DIGEST_MAX_BYTES` | `10`, `80000` | entries per feed in a digest (then a link to the website); past the size, summaries are left out |
+| `SPONSOR_CEILING_PRO`, `SPONSOR_CEILING_BUSINESS` | `10000`, `0` | subscribers whose daily digests a paying publisher's plan covers (`0`: no ceiling) |
+| `UPGRADE_URL` | none | where readers get a paid plan: linked from digests and the account page |
 | `MAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | `outbox`, —, `25` | `compose.yaml` points them at the `mta` container; set `SMTP_*` in `.env` to use a provider's relay instead ([deploy](docs/deploy.md#if-the-sending-ip-gets-blocklisted)) |
 | `TRUST_PROXY` | `0` | `1` behind Caddy (set by `compose.yaml`) |
 | `RUN_SCHEDULER` | `1` | `0` to run rounds from outside (`poll`) |
@@ -148,8 +158,9 @@ src/
   ingest.ts          deduplication
   feeds.ts           preview, registration, periodic polling
   subscriptions.ts   request, confirmation, unsubscribe, account, bounces
-  delivery.ts        immediate sends and digests, "at most once"
-  watch.ts           readers' paid plan: keyword filters and pauses
+  delivery.ts        one digest per reader, "at most once"
+  schedule.ts        who gets their digest how often: plans, trial, sponsored feeds, slots
+  watch.ts           readers' watch plan: keyword filters and pauses
   cycle.ts           one round (read, then send), under a database lock
   purge.ts           GDPR erasure
   deadfeeds.ts       telling subscribers when a feed stops answering
