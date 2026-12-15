@@ -80,20 +80,20 @@ export const en = {
     stepsHeading: 'How it works',
     steps: [
       'Paste the address of a feed, or simply of a website: its feeds are found for you. Many sites also offer a "Get updates by email" link.',
-      'Enter your email address and choose how often: one email per new item, or a daily or weekly digest, at the hour you like.',
+      'Enter your email address. One digest gathers all the feeds you follow, at the hour and on the day you choose.',
       'Confirm from the email you receive. From then on, each email has a one-click unsubscribe link.',
     ],
     promisesHeading: 'What you can count on',
     promises: [
-      'Free for readers, with no ads in the emails.',
+      'No ads in the emails.',
       'No tracking: no pixel, no rewritten links, no cookie. Emails read the same without images.',
       'Your address is used only for these emails, never shared, and erased as soon as you stop your last subscription.',
-      'Several digests at the same hour arrive as one email, with a section per site.',
+      'One email for all your feeds, with a section per site, never one per post.',
       'If a site stops its feed, you are told, instead of being left waiting.',
     ],
     publishersHeading: 'You publish a website?',
     publishersText: (service: string) =>
-      `Let your readers follow you by email with one link next to your feed: no script, no account, no list to manage. ${service} reads your feed politely, once whatever the number of subscribers, and within a minute if it announces a WebSub hub.`,
+      `Let your readers follow you by email with one link next to your feed: no script, no account, no list to manage. ${service} reads your feed politely, once whatever the number of subscribers, and your readers get your posts in their digest.`,
     publishersCta: 'Get the link or a button',
     faqHeading: 'Questions',
     faq: [
@@ -388,7 +388,7 @@ export const en = {
       heading: 'Subscribing',
       items: [
         'Subscribe only addresses that are yours, or that you are allowed to use. Every subscription must be confirmed from the address itself.',
-        'You can change how often you get a feed, stop a feed, or erase your address at any time: from any email, or from "My subscriptions".',
+        'You can change how often you get your digest, stop a feed, or erase your address at any time: from any email, or from "My subscriptions".',
         'Do not use the service to send requests in bulk, to flood an address, or to get around its limits. Requests that look like abuse can be refused, and their author blocked.',
       ],
     },

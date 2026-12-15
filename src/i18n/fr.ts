@@ -49,20 +49,20 @@ export const fr: Messages = {
     stepsHeading: 'Comment ça marche',
     steps: [
       "Collez l'adresse d'un flux, ou simplement d'un site : ses flux sont trouvés pour vous. Beaucoup de sites proposent aussi un lien « Recevoir les nouveautés par courriel ».",
-      "Donnez votre adresse et choisissez le rythme : un courriel par nouveauté, ou un récapitulatif quotidien ou hebdomadaire, à l'heure qui vous convient.",
+      "Donnez votre adresse. Un seul récapitulatif regroupe tous les flux que vous suivez, à l'heure et le jour de votre choix.",
       'Confirmez depuis le courriel reçu. Ensuite, chaque courriel contient un lien de désabonnement en un clic.',
     ],
     promisesHeading: 'Ce sur quoi vous pouvez compter',
     promises: [
-      'Gratuit pour les lecteurs, sans publicité dans les courriels.',
+      'Pas de publicité dans les courriels.',
       'Aucun pistage : ni pixel, ni lien réécrit, ni cookie. Les courriels se lisent pareil sans images.',
       "Votre adresse ne sert qu'à ces envois, n'est jamais partagée et est effacée dès que vous arrêtez votre dernier abonnement.",
-      'Plusieurs récapitulatifs à la même heure arrivent en un seul courriel, une partie par site.',
+      'Un seul courriel pour tous vos flux, une partie par site, jamais un par article.',
       "Si un site arrête son flux, vous êtes prévenu au lieu d'attendre pour rien.",
     ],
     publishersHeading: 'Vous publiez un site ?',
     publishersText: (service) =>
-      `Permettez à vos lecteurs de vous suivre par courriel avec un simple lien à côté de votre flux : pas de script, pas de compte, pas de liste à gérer. ${service} lit votre flux poliment, une fois quel que soit le nombre d'abonnés, et dans la minute s'il annonce un hub WebSub.`,
+      `Permettez à vos lecteurs de vous suivre par courriel avec un simple lien à côté de votre flux : pas de script, pas de compte, pas de liste à gérer. ${service} lit votre flux poliment, une fois quel que soit le nombre d'abonnés, et vos lecteurs reçoivent vos articles dans leur récapitulatif.`,
     publishersCta: 'Obtenir le lien ou un bouton',
     faqHeading: 'Questions',
     faq: [
@@ -345,7 +345,7 @@ export const fr: Messages = {
       heading: "S'abonner",
       items: [
         "N'abonnez que des adresses qui sont les vôtres ou que vous êtes autorisé à utiliser. Chaque abonnement doit être confirmé depuis l'adresse elle-même.",
-        "Vous pouvez à tout moment changer le rythme d'un flux, l'arrêter ou effacer votre adresse : depuis n'importe quel courriel, ou depuis « Mes abonnements ».",
+        "Vous pouvez à tout moment changer le rythme de votre récapitulatif, arrêter un flux ou effacer votre adresse : depuis n'importe quel courriel, ou depuis « Mes abonnements ».",
         "N'utilisez pas le service pour envoyer des demandes en masse, inonder une adresse ou contourner ses limites. Les demandes qui ressemblent à un abus peuvent être refusées et leur auteur bloqué.",
       ],
     },
