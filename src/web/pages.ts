@@ -5,6 +5,8 @@
 //   compare/follow-it.en.html             → /compare/follow-it
 //   news/2026-11-20-launch.en.html        → /news/2026-11-20-launch, listed at /news and in /news.xml
 //   assets/screenshot.png                 → /assets/screenshot.png
+//   index.en.html                         → / (replaces the built-in home page)
+//   llms.txt                              → /llms.txt (a summary for AI assistants, as text)
 //
 // Each file starts with comment lines giving its metadata, then the HTML of the page's body:
 //
@@ -36,9 +38,13 @@ export interface Pages {
   /** By path, then language. */
   byPath: Map<string, Map<Locale, SitePage>>;
   assets: Map<string, { type: string; body: Buffer }>;
+  /** Plain-text files served at the root: llms.txt and llms-full.txt (https://llmstxt.org). */
+  texts: Map<string, string>;
 }
 
-export const NO_PAGES: Pages = { byPath: new Map(), assets: new Map() };
+export const NO_PAGES: Pages = { byPath: new Map(), assets: new Map(), texts: new Map() };
+/** Root text files a page folder may provide. */
+const TEXTS = new Set(['llms.txt', 'llms-full.txt']);
 
 const ASSET_TYPES: Record<string, string> = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.pdf': 'application/pdf',
@@ -83,9 +89,13 @@ export function loadPages(dir: string, warn: (message: string) => void = () => {
   } catch {
     return NO_PAGES;
   }
-  const pages: Pages = { byPath: new Map(), assets: new Map() };
+  const pages: Pages = { byPath: new Map(), assets: new Map(), texts: new Map() };
   for (const file of files) {
     const rel = relative(dir, file).split(sep).join('/');
+    if (TEXTS.has(rel)) {
+      pages.texts.set(`/${rel}`, readFileSync(file, 'utf8'));
+      continue;
+    }
     if (rel.startsWith('assets/')) {
       const type = ASSET_TYPES[extname(rel).toLowerCase()];
       if (type && rel.split('/').every((s) => /^[\w.-]+$/.test(s) && !s.startsWith('.'))) pages.assets.set(`/${rel}`, { type, body: readFileSync(file) });
@@ -97,7 +107,8 @@ export function loadPages(dir: string, warn: (message: string) => void = () => {
       continue;
     }
     const path = `/${m[1].replace(/(^|\/)index$/, '')}`.replace(/\/$/, '') || '/';
-    if (path === '/' || RESERVED.test(path)) {
+    // index.<language>.html at the root replaces the built-in home page.
+    if (RESERVED.test(path) || (path === '/' && m[1] !== 'index')) {
       warn(`pages: ${rel} skipped (${path} is the application's own)`);
       continue;
     }

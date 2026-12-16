@@ -52,6 +52,25 @@ describe('operator pages', () => {
     assert.match(feed.entries[0].summary, /The service opens/);
   });
 
+  it("replaces the built-in home page with the operator's index page, in every language", async () => {
+    const home = await get('/');
+    assert.match(home.body, /<h1>Our own home page<\/h1>/);
+    assert.match(home.body, /<title>Feeds by email — Example Feeds<\/title>/);
+    assert.match(home.body, /<script type="application\/ld\+json">\{"@context"/, 'structured data passes as it is');
+    assert.match((await get('/', 'fr')).body, /Our own home page/, 'English when no French version');
+    assert.match((await get('/s')).body, /Our own home page/, 'the subscribe path without a feed too');
+    const map = await get('/sitemap.xml');
+    assert.equal(map.body.match(/<loc>https:\/\/service\.test\/\?lang=en<\/loc>/g)?.length, 1, 'listed once');
+  });
+
+  it('serves llms.txt as plain text, and nothing for files it does not know', async () => {
+    const llms = await get('/llms.txt');
+    assert.equal(llms.status, 200);
+    assert.match(llms.type, /^text\/plain; charset=utf-8/);
+    assert.match(llms.body, /^# Example Feeds/);
+    assert.equal((await get('/llms-full.txt')).status, 404);
+  });
+
   it('serves assets, a sitemap with every language, and robots.txt', async () => {
     const png = await fetch(`${site}/assets/shot.png`);
     assert.equal(png.headers.get('content-type'), 'image/png');

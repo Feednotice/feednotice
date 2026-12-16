@@ -1,0 +1,3 @@
+# Example Feeds
+
+> Email updates for any feed.
