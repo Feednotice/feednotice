@@ -132,7 +132,7 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
     negotiate(explicit, req.headers['accept-language'], fallback);
   const here = `${path}${url.search}`;
 
-  if (method === 'GET' && path === '/') return send(res, 200, v.homePage(v.page(config, brand, locale(), here)));
+  if (method === 'GET' && path === '/') return send(res, 200, home(v.page(config, brand, locale(), here)));
   if (method === 'GET' && path === '/style.css') return send(res, 200, v.STYLE + brand.css, 'text/css; charset=utf-8', { 'Cache-Control': 'public, max-age=86400' });
   const asset = method === 'GET' ? brand.files.get(path) : undefined;
   if (asset) return send(res, 200, asset.body, asset.type, { 'Cache-Control': 'public, max-age=604800' });
@@ -216,7 +216,7 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
     const p = v.page(config, brand, locale(), here);
     // "flux" is accepted too: links published before the switch to English use it.
     const raw = url.searchParams.get('feed') ?? url.searchParams.get('flux') ?? '';
-    if (!raw) return send(res, 200, v.homePage(p));
+    if (!raw) return send(res, 200, home(p));
     const feedUrl = normalizeFeedUrl(raw);
     if (!feedUrl) return send(res, 400, v.feedErrorPage(p, raw, p.m.invalidFeedUrl));
     // Each preview makes a request to a third party: limit them per visitor.
@@ -448,6 +448,8 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
       return send(res, 200, `User-agent: *\nDisallow: /c/\nDisallow: /u/\nDisallow: /m/\nDisallow: /p/\nDisallow: /websub/\nDisallow: /hooks/\n\nSitemap: ${config.baseUrl}/sitemap.xml\n`, 'text/plain; charset=utf-8', { 'Cache-Control': 'public, max-age=86400' });
     }
     if (path === '/sitemap.xml') return send(res, 200, sitemap(config, brand), 'application/xml; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
+    const text = (brand.pages ?? NO_PAGES).texts.get(path);
+    if (text !== undefined) return send(res, 200, text, 'text/plain; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
   }
 
   const p = v.page(config, brand, locale(), here);
@@ -480,9 +482,15 @@ ${i.description ? `<summary>${xml(i.description)}</summary>\n` : ''}<content typ
 }
 
 /** Every public page, with its other languages, for search engines. */
+/** The operator's own home page (pages/index.<language>.html), else the built-in one. */
+function home(p: v.Page): string {
+  const variants = (p.brand.pages ?? NO_PAGES).byPath.get('/');
+  return variants ? v.sitePage(p, pageIn(variants, p.locale, p.config.defaultLocale)) : v.homePage(p);
+}
+
 function sitemap(config: Ctx['config'], brand: Brand): string {
   const pages = brand.pages ?? NO_PAGES;
-  const paths = ['/', '/publishers', '/privacy', '/terms', '/legal', '/robot', ...pages.byPath.keys()];
+  const paths = [...new Set(['/', '/publishers', '/privacy', '/terms', '/legal', '/robot', ...pages.byPath.keys()])];
   if (newsItems(pages, config.defaultLocale, config.defaultLocale).length) paths.push('/news');
   const at = (path: string, l: string) => `${config.baseUrl}${path}?lang=${l}`;
   return `<?xml version="1.0" encoding="utf-8"?>
