@@ -4,7 +4,10 @@ Versions follow [semantic versioning](https://semver.org): a database schema cha
 setting that must be changed is called out under **Upgrading**. Images:
 `ghcr.io/feednotice/feednotice`, `-mta`, `-backup`, tagged with the version.
 
-## Unreleased
+## 0.6.0 (2026-12-16)
+
+Includes 0.5.1, which was not released on its own.
+
 
 - **Your own home page**: `index.<language>.html` in `PAGES_DIR` replaces the built-in home page
   (docs/pages.md).
