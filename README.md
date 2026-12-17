@@ -4,7 +4,7 @@ Email updates for any Atom or RSS feed. A reader follows a plain link next to th
 what they are about to follow, enters an address and confirms. From then on they get one
 digest gathering all the feeds they follow: daily, weekly or monthly. No account, no password,
 no JavaScript, no tracking.
-English and French; German and Spanish awaiting review.
+English and French; German and Spanish written, offered once reviewed (`LOCALES`).
 
 FeedNotice is self-hosted: one small server runs the web app, a send-only mail server and an
 HTTPS proxy, all in Docker.
@@ -19,6 +19,17 @@ HTTPS proxy, all in Docker.
 - [WordPress plugin](integrations/wordpress/README.md): the link or button after posts, in a widget, as a shortcode
 - [Name and logo](TRADEMARKS.md): run the code under your own name
 - [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+
+## Follow the project
+
+- **Releases**, with their notes from the changelog:
+  [the releases page](https://github.com/Feednotice/feednotice/releases), or its feed,
+  `https://github.com/Feednotice/feednotice/releases.atom`.
+  [By email](https://feednotice.com/s?feed=https%3A%2F%2Fgithub.com%2FFeednotice%2Ffeednotice%2Freleases.atom),
+  with FeedNotice itself.
+- **News of the feednotice.com service**: [feednotice.com/news](https://feednotice.com/news), with
+  its feed and the same "by email" link.
+- Security issues: [SECURITY.md](SECURITY.md), not a public issue.
 
 ## What it does
 
@@ -118,6 +129,7 @@ lists them with example values.
 | `SERVICE_NAME` | `Example Feeds` | **required in production**: your service's name on pages and in emails ([TRADEMARKS.md](TRADEMARKS.md)) |
 | `SECRET` | development key | **required in production** (32+ characters): signs links. Never change it afterwards |
 | `WEBHOOK_SECRET` | — | shared by `mta` and `app` for `/hooks/bounce` (and `/hooks/mail-events`) |
+| `LOCALES` | `en,fr` | languages offered, comma-separated, among `en`, `fr`, `de`, `es` (English always) |
 | `DEFAULT_LOCALE` | `en` | language when neither `?lang=` nor the browser decides |
 | `MAIL_FROM`, `BOUNCE_ADDRESS`, `REPLY_TO` | —, —, `CONTACT_EMAIL` | sender, envelope sender (bounces), human reply address |
 | `MTA_HOSTNAME`, `POSTMASTER_FORWARD` | — | this sending server's name (PTR/HELO); where postmaster@/abuse@ go |
