@@ -19,7 +19,8 @@ pages/
   llms.txt                      → /llms.txt (plain text, for AI assistants)
 ```
 
-- Names: lower case letters, digits and hyphens; the language is one the service speaks.
+- Names: lower case letters, digits and hyphens; the language is one the service offers
+  (`LOCALES`): a page in another language is skipped, with a warning in the log.
 - A visitor gets the page in their language, else in `DEFAULT_LOCALE`, else in English, else in
   whichever exists.
 - A page cannot take a path the application uses (`/account`, `/terms`, `/s`, …): it is skipped

@@ -11,16 +11,20 @@ A catalog holds every text of the pages and emails. TypeScript refuses a catalog
 message of the English one, and `test/i18n.test.ts` checks that none is left in English and that
 pages and emails render in every language.
 
-To run a service in fewer languages before a review is done, remove the language from `LOCALES`
-in [src/i18n/index.ts](../src/i18n/index.ts): its readers then get the service's default
-language.
+The languages offered are a setting: `LOCALES`, comma-separated, English and French when it is
+not set. German and Spanish are in the code and in the tests, but a service offers them only
+once they are listed, for example `LOCALES=en,fr,de,es`, after a review. A language that is not
+offered is never chosen from the browser or `?lang=`, and is left out of the language switcher,
+the sitemap and the publishers' form; a page file in that language (docs/pages.md) is skipped.
+The WordPress plugin still lets a publisher pick German or Spanish: the service then shows its
+default language.
 
 ## Adding a language
 
 1. Copy `fr.ts` to `<code>.ts` and translate every message from `en.ts`. Functions build
    sentences from numbers, names and dates: keep their parameters and handle plurals.
-2. Add the language to `LOCALES`, `CATALOGS` and `INTL_TAGS` (date and number formats) in
-   `src/i18n/index.ts`.
+2. Add the language to `ALL_LOCALES`, `CATALOGS` and `INTL_TAGS` (date and number formats) in
+   `src/i18n/index.ts`, and to the `LOCALES` setting to offer it.
 3. `npm run typecheck && npm test`.
 4. Ask a native speaker to read the pages (`/?lang=<code>`, `/privacy`, `/terms`, `/legal`,
    `/publishers`) and the emails (`npm start`, subscribe, read `data/outbox/*.eml`).

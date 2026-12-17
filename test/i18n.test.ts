@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { CADENCES, type FeedRow } from '../src/model.ts';
-import { formatDate, LOCALES, messages, negotiate } from '../src/i18n/index.ts';
+import { ALL_LOCALES, DEFAULT_LOCALES, formatDate, LOCALES, messages, negotiate, offerLocales } from '../src/i18n/index.ts';
+import { loadConfig } from '../src/config.ts';
 import { renderCeilingMail, renderConfirmationMail, renderDigestMail, renderMergedDigestMail } from '../src/mail/render.ts';
 import { NO_BRAND } from '../src/web/brand.ts';
 import { homePage, page } from '../src/web/views.ts';
@@ -19,10 +20,29 @@ function leaves(o: unknown, path = ''): Map<string, string> {
 
 describe('languages', () => {
   it('follows the browser, region subtags included', () => {
-    assert.equal(negotiate(null, 'de-DE,de;q=0.9,en;q=0.8', 'en'), 'de');
-    assert.equal(negotiate(null, 'es-MX,es;q=0.9', 'en'), 'es');
-    assert.equal(negotiate(null, 'it-IT,it;q=0.9', 'fr'), 'fr');
-    assert.equal(negotiate('es', 'de-DE', 'en'), 'es');
+    offerLocales(ALL_LOCALES);
+    try {
+      assert.equal(negotiate(null, 'de-DE,de;q=0.9,en;q=0.8', 'en'), 'de');
+      assert.equal(negotiate(null, 'es-MX,es;q=0.9', 'en'), 'es');
+      assert.equal(negotiate(null, 'it-IT,it;q=0.9', 'fr'), 'fr');
+      assert.equal(negotiate('es', 'de-DE', 'en'), 'es');
+    } finally {
+      offerLocales(DEFAULT_LOCALES);
+    }
+  });
+
+  it('offers English and French unless LOCALES says otherwise', () => {
+    try {
+      assert.deepEqual(loadConfig({}).locales, ['en', 'fr']);
+      assert.deepEqual(LOCALES, ['en', 'fr']);
+      assert.equal(negotiate(null, 'de-DE,de;q=0.9,en;q=0.8', 'en'), 'en', 'German is not offered');
+      assert.equal(negotiate('es', 'fr-FR', 'en'), 'fr', 'an explicit ?lang=es is ignored');
+      assert.deepEqual(loadConfig({ LOCALES: 'fr, de' }).locales, ['en', 'fr', 'de'], 'English is always offered');
+      assert.equal(negotiate(null, 'de-DE', 'en'), 'de');
+      assert.throws(() => loadConfig({ LOCALES: 'en,it' }), /no catalog for it/);
+    } finally {
+      offerLocales(DEFAULT_LOCALES);
+    }
   });
 
   it('writes dates the local way', () => {
@@ -32,7 +52,7 @@ describe('languages', () => {
     assert.equal(formatDate('fr', 'Europe/Paris', d), '15 novembre 2026');
   });
 
-  for (const locale of LOCALES.filter((l) => l !== 'en')) {
+  for (const locale of ALL_LOCALES.filter((l) => l !== 'en')) {
     it(`${locale}: translated, not copied from English`, () => {
       const en = leaves(messages('en'));
       const same = [...leaves(messages(locale))].filter(([p, s]) => s.length > 12 && en.get(p) === s).map(([p]) => p);
@@ -40,7 +60,7 @@ describe('languages', () => {
     });
   }
 
-  for (const locale of LOCALES) {
+  for (const locale of ALL_LOCALES) {
     it(`${locale}: home page and confirmation email render`, () => {
       const { config } = makeCtx();
       const html = homePage(page(config, NO_BRAND, locale, '/'));

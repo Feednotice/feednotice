@@ -1,6 +1,6 @@
-// Languages of the pages and emails. English is the default; German and Spanish await a native
-// speaker's review (docs/translations.md); each catalog must provide every
-// message of the English one (TypeScript checks it).
+// Languages of the pages and emails. Each catalog must provide every message of the English one
+// (TypeScript checks it). The languages offered are a setting (LOCALES): English and French by
+// default, German and Spanish once a native speaker has reviewed them (docs/translations.md).
 //
 // No cookie: the language comes from an explicit ?lang= parameter, else from Accept-Language.
 // A subscriber's language is stored at subscription time and used for all their emails and
@@ -13,14 +13,35 @@ import { es } from './es.ts';
 
 export type { Messages };
 
-export const LOCALES = ['en', 'fr', 'de', 'es'] as const;
-export type Locale = (typeof LOCALES)[number];
+/** Every language with a catalog, offered or not. */
+export const ALL_LOCALES = ['en', 'fr', 'de', 'es'] as const;
+export type Locale = (typeof ALL_LOCALES)[number];
+
+/** Offered when LOCALES is not set: the reviewed catalogs. */
+export const DEFAULT_LOCALES: readonly Locale[] = ['en', 'fr'];
+
+/**
+ * The languages offered: chosen by the browser or ?lang=, in the language switcher, the
+ * sitemap and the publishers' form. Set once at start-up by loadConfig (offerLocales).
+ */
+export let LOCALES: readonly Locale[] = DEFAULT_LOCALES;
+
+/** Sets the languages offered, in the order given; English is always among them. */
+export function offerLocales(list: readonly Locale[]): void {
+  LOCALES = list.includes('en') ? [...list] : ['en', ...list];
+}
+
+/** Whether a catalog exists for this value, offered or not (a stored subscriber's language). */
+export function hasCatalog(v: unknown): v is Locale {
+  return typeof v === 'string' && (ALL_LOCALES as readonly string[]).includes(v);
+}
 
 const CATALOGS: Record<Locale, Messages> = { en, fr, de, es };
 
 /** BCP 47 tag for dates and numbers. */
 export const INTL_TAGS: Record<Locale, string> = { en: 'en-GB', fr: 'fr-FR', de: 'de-DE', es: 'es-ES' };
 
+/** Whether this is one of the languages offered. */
 export function isLocale(v: unknown): v is Locale {
   return typeof v === 'string' && (LOCALES as readonly string[]).includes(v);
 }

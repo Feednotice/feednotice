@@ -8,7 +8,12 @@ setting that must be changed is called out under **Upgrading**. Images:
 
 Includes 0.5.1, which was not released on its own.
 
+**Upgrading**: German and Spanish are no longer offered unless listed in the new `LOCALES`
+setting (default `en,fr`): set `LOCALES=en,fr,de,es` to keep all four. They are still drafts
+awaiting a native speaker's review.
 
+- **Languages offered**: `LOCALES` chooses them; a language left out is never picked from the
+  browser or `?lang=`, and leaves the language switcher, the sitemap and the publishers' form.
 - **Your own home page**: `index.<language>.html` in `PAGES_DIR` replaces the built-in home page
   (docs/pages.md).
 - **`/llms.txt`** (and `/llms-full.txt`) served from `PAGES_DIR`, as plain text, for AI assistants.
