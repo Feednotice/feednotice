@@ -2,7 +2,7 @@
 
 import { readFileSync } from 'node:fs';
 import type { Locale } from './i18n/index.ts';
-import { isLocale } from './i18n/index.ts';
+import { DEFAULT_LOCALES, hasCatalog, isLocale, offerLocales } from './i18n/index.ts';
 import type { Cadence } from './model.ts';
 
 export interface Config {
@@ -38,6 +38,8 @@ export interface Config {
   brandDir: string;
   /** Folder with the operator's own pages and news (docs/pages.md); empty = none. */
   pagesDir: string;
+  /** The languages offered (LOCALES, comma-separated): English and French unless set. */
+  locales: readonly Locale[];
   defaultLocale: Locale;
   /** From address of subscription emails. */
   mailFrom: string;
@@ -113,6 +115,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (secret.length < 32 && env.NODE_ENV === 'production') throw new Error('SECRET must be at least 32 characters.');
   const mailFrom = env.MAIL_FROM ?? `updates@${new URL(baseUrl).hostname}`;
   const mailDomain = mailFrom.split('@')[1] ?? '';
+  const locales = parseLocales(env.LOCALES);
+  // Global: every page and email reads it, and it never changes while the service runs.
+  offerLocales(locales);
   return {
     port: int(env.PORT, 8080),
     baseUrl,
@@ -137,6 +142,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     sourceUrl: env.SOURCE_URL || UPSTREAM_SOURCE,
     brandDir: env.BRAND_DIR ?? '',
     pagesDir: env.PAGES_DIR ?? '',
+    locales,
     defaultLocale: isLocale(env.DEFAULT_LOCALE) ? env.DEFAULT_LOCALE : 'en',
     mailFrom,
     replyTo: env.REPLY_TO ?? contactEmail,
@@ -178,4 +184,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 function int(v: string | undefined, fallback: number): number {
   const n = v === undefined ? NaN : Number.parseInt(v, 10);
   return Number.isFinite(n) ? n : fallback;
+}
+
+/** LOCALES: language codes separated by commas; English is always offered. */
+function parseLocales(value: string | undefined): readonly Locale[] {
+  if (!value?.trim()) return DEFAULT_LOCALES;
+  const codes = value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const unknown = codes.filter((c) => !hasCatalog(c));
+  if (unknown.length) throw new Error(`LOCALES: no catalog for ${unknown.join(', ')} (available: en, fr, de, es).`);
+  const list = [...new Set(codes)] as Locale[];
+  return list.includes('en') ? list : ['en', ...list];
 }

@@ -20,7 +20,7 @@
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, relative, sep } from 'node:path';
-import { isLocale, type Locale } from '../i18n/index.ts';
+import { hasCatalog, isLocale, type Locale } from '../i18n/index.ts';
 
 export interface SitePage {
   /** URL path, e.g. "/pricing". */
@@ -102,6 +102,10 @@ export function loadPages(dir: string, warn: (message: string) => void = () => {
       continue;
     }
     const m = /^(.+)\.([a-z]{2})\.html$/.exec(rel);
+    if (m && hasCatalog(m[2]) && !isLocale(m[2])) {
+      warn(`pages: ${rel} skipped (${m[2]} is not in LOCALES)`);
+      continue;
+    }
     if (!m || !isLocale(m[2]) || !m[1].split('/').every((s) => SEGMENT.test(s))) {
       if (!/(^|\/)(README|\.)/.test(rel)) warn(`pages: ${rel} skipped (name: <path>.<language>.html, lower case, digits and hyphens)`);
       continue;
