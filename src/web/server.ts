@@ -7,17 +7,18 @@ import net from 'node:net';
 import type { Ctx } from '../context.ts';
 import { loadFeedCached, normalizeFeedUrl } from '../feeds.ts';
 import { isLocale, LOCALES, negotiate, type Locale } from '../i18n/index.ts';
+import { isMailStyle } from '../mail/design.ts';
 import { parseBounce } from '../mail/bounce.ts';
 import { recipientTagger } from '../mail/mailer.ts';
 import { unsubscribeUrl } from '../mail/render.ts';
 import { allow, HOUR } from '../ratelimit.ts';
 import {
   confirmSubscription, deleteSubscriber, digestFeeds, getSubscriber, getSubscription, handleMailEvent, isCadence,
-  listSubscriptions, requestManageLink, requestSubscription, setLocale, setSchedule,
+  listSubscriptions, requestManageLink, requestSubscription, setLocale, setMailStyle, setSchedule,
   stopDigests, unsubscribe, type MailEventType,
 } from '../subscriptions.ts';
 import {
-  addDomain, defaultLogoDeps, defaultVerifyDeps, deletePublisher, effectivePlan, listDomains, logoImage, logoPath, openPublisher,
+  addDomain, defaultLogoDeps, defaultVerifyDeps, deletePublisher, effectivePlan, findPublisher, listDomains, mailBranding, setMailLook, logoImage, logoPath, openPublisher,
   publisherForLoadedFeed, publisherGrowth, publisherStats, removeDomain, requestPublisherLink, setLogo, updateProfile, verifyDomain,
 } from '../publishers.ts';
 import type { SubscriberRow } from '../model.ts';
@@ -27,6 +28,7 @@ import { readerHasWatch, setFilters, setPause } from '../watch.ts';
 import { fingerprint, verifyEmailToken, verifyToken } from '../tokens.ts';
 import { feedForCallback, notify, verifyIntent } from '../websub.ts';
 import { loadBrand, type Brand } from './brand.ts';
+import { confirmationPreview, digestPreview, PREVIEW_HEADERS } from './preview.ts';
 import { loadPages, newsItems, NO_PAGES, pageIn } from './pages.ts';
 import * as v from './views.ts';
 
@@ -141,6 +143,11 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
   if (method === 'GET' && path === '/terms') return send(res, 200, v.termsPage(v.page(config, brand, locale(), here)));
   if (method === 'GET' && path === '/legal') return send(res, 200, v.legalPage(v.page(config, brand, locale(), here)));
   if (method === 'GET' && path === '/robot') return send(res, 200, v.robotPage(v.page(config, brand, locale(), here)));
+  if (method === 'GET' && path === '/email-preview') {
+    const style = url.searchParams.get('style');
+    const mail = digestPreview(config, locale(), isMailStyle(style) ? style : 'classic', null, now);
+    return send(res, 200, mail.body, mail.type, PREVIEW_HEADERS);
+  }
   if (method === 'GET' && path === '/publishers') {
     const raw = url.searchParams.get('feed');
     const feed = raw ? normalizeFeedUrl(raw) : null;
@@ -161,6 +168,18 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
     if (r === 'invalid') return send(res, 422, v.messagePage(p, p.m.publisherTitle, p.m.invalidEmail));
     if (r === 'rate-limited') return send(res, 429, v.messagePage(p, p.m.tooManyTitle, p.m.tooManyText));
     return send(res, 200, v.publisherSentPage(p));
+  }
+  // A publisher's emails as their readers get them. Read-only: opens no account.
+  const pv = /^\/p\/([\w.-]+)\/(digest|confirmation)$/.exec(path);
+  if (pv && method === 'GET') {
+    const email = verifyEmailToken(config.secret, pv[1], now);
+    const publisher = email ? findPublisher(ctx, email) : null;
+    const p = v.page(config, brand, locale(explicitLang, publisher?.locale), here);
+    if (!publisher) return send(res, 404, v.messagePage(p, p.m.expiredTitle, p.m.publisherExpiredText));
+    const domain = listDomains(ctx, publisher.id).find((d) => d.verified_at)?.domain;
+    const look = mailBranding(ctx, { ...publisher, domain });
+    const mail = pv[2] === 'digest' ? digestPreview(config, p.locale, 'classic', look, now) : confirmationPreview(config, p.locale, look, look ? publisher.welcome_text : '');
+    return send(res, 200, mail.body, mail.type, PREVIEW_HEADERS);
   }
   const pm = /^\/p\/([\w.-]+)$/.exec(path);
   if (pm) {
@@ -196,6 +215,10 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
         result = r === 'added' ? '' : r;
       }
       if (action === 'remove' && owned) removeDomain(ctx, publisher.id, owned.id);
+      if (action === 'mail' && effectivePlan(publisher, now) !== 'free') {
+        setMailLook(ctx, publisher.id, { color: form.get('color') ?? '', font: form.get('font') ?? '', tagline: form.get('tagline') ?? '' });
+        result = 'saved';
+      }
       if (action === 'logo' && effectivePlan(publisher, now) !== 'free') {
         // Each save fetches an image from the publisher's server: limited per account.
         if (!allow(ctx.db, `pub-logo:${publisher.id}`, 20, HOUR, now)) return send(res, 429, v.messagePage(p, p.m.tooManyTitle, p.m.tooManyText));
@@ -335,7 +358,7 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
       // Switching language here also switches the language of the emails.
       if (isLocale(explicitLang) && explicitLang !== subscriber.locale) setLocale(ctx, subscriber.id, explicitLang);
       return send(res, 200, v.accountPage(p, path, subscriber.email, listSubscriptions(ctx, subscriber.id), {
-        now, watch: readerHasWatch(subscriber, now), planUntil: subscriber.plan_until, result: url.searchParams.get('result'),
+        now, watch: readerHasWatch(subscriber, now), planUntil: subscriber.plan_until, result: url.searchParams.get('result'), mailStyle: subscriber.mail_style,
         digest: accountDigest(ctx, p.locale, subscriber, now),
       }));
     }
@@ -357,6 +380,10 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
         const hour = form.has('hour') ? Number(form.get('hour')) : null;
         const weekday = form.has('day') ? Number(form.get('day')) : null;
         setSchedule(ctx, subscriber.id, isCadence(cadence) ? cadence : null, hour, weekday);
+        result = 'saved';
+      }
+      if (action === 'style') {
+        setMailStyle(ctx, subscriber.id, form.get('style'));
         result = 'saved';
       }
       if (owned && readerHasWatch(subscriber, now) && action === 'filters') {

@@ -229,6 +229,15 @@ export const en = {
   accountMonthlyNote: 'A monthly digest comes on the first day of each month.',
   accountDigestSave: 'Save',
   accountPlansLink: 'See the plans',
+  accountStyleHeading: 'How your emails look',
+  accountStyleLabel: 'Style',
+  accountStyleExample: 'example',
+  mailStyles: {
+    classic: 'Classic: titles and summaries',
+    compact: 'Compact: titles only, for many feeds',
+    large: 'Large type',
+    text: 'Plain text, without any formatting',
+  },
   dailyPlanName: 'Daily',
 
   // Publishers
@@ -309,11 +318,25 @@ export const en = {
   publisherDeletedText: 'Your address, profile and domains are erased. Your readers keep their subscriptions.',
   publisherExpiredText: 'This link is no longer valid. Ask for a new one from the Publishers page.',
   publisherPlanUntil: (date: string) => `until ${date}`,
-  publisherProHint: (plan: string) => `With the ${plan} plan: your logo on the subscribe page, your welcome text in the confirmation email, and confirmations and departures week by week.`,
+  publisherProHint: (plan: string) => `With the ${plan} plan: your logo on the subscribe page, your look in emails, your welcome text in the confirmation email, and confirmations and departures week by week.`,
   publisherLogoHeading: 'Logo',
   publisherLogoLabel: 'Address of your logo',
   publisherLogoHint: (kb: number) => `A PNG, JPEG or WebP image of ${kb} KB at most, on one of your verified domains. It is copied here: readers' browsers never load it from your site. Leave the field empty to remove it.`,
   publisherLogoSave: 'Save the logo',
+  publisherMailHeading: 'Your look in emails',
+  publisherMailIntro: "Your section in your readers' digests, and the confirmation email, carry your logo, your colour and your font. The rest of the digest belongs to the reader: they follow other sites too.",
+  publisherMailColor: 'Colour',
+  publisherMailFont: 'Font',
+  mailFonts: {
+    serif: 'Serif (Georgia)',
+    sans: 'Sans serif (Helvetica, Arial)',
+    humanist: 'Rounded (Trebuchet, Verdana)',
+    mono: 'Typewriter (Courier)',
+  },
+  publisherMailTagline: 'A line under your name (optional)',
+  publisherMailLogo: (kb: number) => `Your logo is placed inside the email, never loaded from a server. For that it must be a PNG or JPEG of ${kb} KB at most.`,
+  publisherMailSeeDigest: 'See a digest',
+  publisherMailSeeConfirmation: 'See the confirmation email',
   publisherGrowthHeading: 'Week by week',
   publisherGrowthIntro: (n: number) => `Subscriptions confirmed and readers who left, per week, for each feed followed by at least ${n} people.`,
   publisherGrowthNone: (n: number) => `Nothing to show yet: a feed appears here once at least ${n} people follow it.`,
@@ -580,6 +603,23 @@ If you did not ask for anything, ignore this email.
 --
 ${p.service} — ${p.baseUrl}`,
   },
+  // Made-up feeds for the example emails (src/web/preview.ts)
+  mailSample: [
+    {
+      title: 'The Small Garden',
+      items: [
+        { title: 'What to sow in the first warm week', summary: 'Peas, spinach and broad beans can go straight into the ground. Tomatoes should wait a little longer, however tempting the sun may be.' },
+        { title: 'A pond in an old washbasin', summary: 'Forty litres of water, three plants, and the first frog arrived within a month.' },
+      ],
+    },
+    {
+      title: 'Saint-Exemple Town Council',
+      items: [
+        { title: 'Library: new opening hours', summary: 'The library now opens on Wednesday evenings until 8 pm, and closes on Monday mornings.' },
+        { title: 'Works on Station Road until Friday', summary: 'Traffic alternates between the bakery and the post office. Buses run as usual.' },
+      ],
+    },
+  ],
 };
 
 export type Messages = typeof en;

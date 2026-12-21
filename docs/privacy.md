@@ -16,7 +16,7 @@ documentation, not legal advice.
 | Purpose | Emailing, at their request, the new entries of the Atom/RSS feeds people chose; service emails (confirmation, access link to their subscriptions) |
 | Legal basis | Consent (article 6(1)(a)), collected by double opt-in; withdrawn at any time by unsubscribing |
 | Data subjects | People who ask to receive a feed's updates |
-| Data | Email address. Attached to it: feeds followed, cadence, digest time and day, language, dates of request, confirmation and last digest, status (active / suspended). With a paid plan for readers ("watch"): the plan and its end date, and per feed the words the reader filters on and their pauses. Filter words can reveal interests: they are shown to no one but the reader, and erased with the subscription |
+| Data | Email address. Attached to it: feeds followed, cadence, digest time and day, email style, language, dates of request, confirmation and last digest, status (active / suspended). With a paid plan for readers ("watch"): the plan and its end date, and per feed the words the reader filters on and their pauses. Filter words can reveal interests: they are shown to no one but the reader, and erased with the subscription |
 | Not collected | Name, password, cleartext IP address, cookies, opens, clicks, device, location |
 | Recipients | The operator; its processor [hosting provider], which hosts the server that runs the service and sends the emails. Mailbox providers receive the emails addressed to their users. Feed publishers only receive subscriber counts |
 | Transfers outside the EU | None by the operator, provided the server is in the EU. Delivering an email to an address hosted outside the EU (e.g. Gmail) is done at the recipient's request |
@@ -48,7 +48,7 @@ documentation, not legal advice.
 | Purpose | Letting a publisher prove they control a domain, customize the subscribe page of its feeds, and see subscriber numbers |
 | Legal basis | Performance of a contract: the terms of use, served at `/terms`, accepted on the sign-in form [review them for your deployment] |
 | Data subjects | People who open a publisher space |
-| Data | Contact email address; the name and welcome text they write; their domains, verification tokens and dates; language; plan and its end date; with a paid plan, their logo's address and a copy of the image; the version of the terms accepted, and when |
+| Data | Contact email address; the name and welcome text they write; their domains, verification tokens and dates; language; plan and its end date; with a paid plan, their logo's address and a copy of the image, and the colour, font and line of text of their emails; the version of the terms accepted, and when |
 | Not shown to them | Any subscriber address; any count below 5, nor a split per cadence that would reveal one; weekly confirmations and departures only for feeds followed by 5 or more (`feed_weeks` holds counts per feed and week, no personal data, kept about a year) |
 | Recipients | The operator and its processor [hosting provider] |
 | Retention | Until the publisher deletes the space (button in the space); accounts that never verify a domain are erased 30 days after creation (`src/publishers.ts`). The sign-in link request stores nothing: the account is created only when the link is opened |

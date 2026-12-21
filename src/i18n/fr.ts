@@ -191,6 +191,15 @@ export const fr: Messages = {
   accountMonthlyNote: 'Un récapitulatif mensuel arrive le premier jour de chaque mois.',
   accountDigestSave: 'Enregistrer',
   accountPlansLink: 'Voir les offres',
+  accountStyleHeading: "L'aspect de vos courriels",
+  accountStyleLabel: 'Style',
+  accountStyleExample: 'exemple',
+  mailStyles: {
+    classic: 'Classique : titres et résumés',
+    compact: 'Compact : les titres seuls, pour qui suit beaucoup de flux',
+    large: 'Grands caractères',
+    text: 'Texte brut, sans mise en forme',
+  },
   dailyPlanName: 'Quotidien',
 
   publishersTitle: 'Éditeurs',
@@ -268,11 +277,25 @@ export const fr: Messages = {
   publisherDeletedText: 'Votre adresse, votre profil et vos domaines sont effacés. Vos lecteurs gardent leurs abonnements.',
   publisherExpiredText: "Ce lien n'est plus valable. Demandez-en un nouveau depuis la page Éditeurs.",
   publisherPlanUntil: (date) => `jusqu'au ${date}`,
-  publisherProHint: (plan) => `Avec l'offre ${plan} : votre logo sur la page d'abonnement, votre mot d'accueil dans le courriel de confirmation, et les confirmations et départs semaine par semaine.`,
+  publisherProHint: (plan) => `Avec l'offre ${plan} : votre logo sur la page d'abonnement, votre identité dans les courriels, votre mot d'accueil dans le courriel de confirmation, et les confirmations et départs semaine par semaine.`,
   publisherLogoHeading: 'Logo',
   publisherLogoLabel: 'Adresse de votre logo',
   publisherLogoHint: (kb) => `Une image PNG, JPEG ou WebP de ${kb} Ko au plus, sur l'un de vos domaines vérifiés. Elle est copiée ici : les navigateurs des lecteurs ne la chargent jamais depuis votre site. Videz le champ pour la retirer.`,
   publisherLogoSave: 'Enregistrer le logo',
+  publisherMailHeading: 'Votre identité dans les courriels',
+  publisherMailIntro: "Votre rubrique dans les récapitulatifs de vos lecteurs et le courriel de confirmation portent votre logo, votre couleur et votre police. Le reste du récapitulatif appartient au lecteur : il suit aussi d'autres sites.",
+  publisherMailColor: 'Couleur',
+  publisherMailFont: 'Police',
+  mailFonts: {
+    serif: 'Avec empattements (Georgia)',
+    sans: 'Sans empattement (Helvetica, Arial)',
+    humanist: 'Arrondie (Trebuchet, Verdana)',
+    mono: 'Machine à écrire (Courier)',
+  },
+  publisherMailTagline: 'Une ligne sous votre nom (facultatif)',
+  publisherMailLogo: (kb) => `Votre logo est placé dans le courriel lui-même, jamais chargé depuis un serveur. Il doit pour cela être une image PNG ou JPEG de ${kb} Ko au plus.`,
+  publisherMailSeeDigest: 'Voir un récapitulatif',
+  publisherMailSeeConfirmation: 'Voir le courriel de confirmation',
   publisherGrowthHeading: 'Semaine par semaine',
   publisherGrowthIntro: (n) => `Abonnements confirmés et lecteurs partis, par semaine, pour chaque flux suivi par au moins ${n} personnes.`,
   publisherGrowthNone: (n) => `Rien à montrer pour l'instant : un flux apparaît ici dès qu'au moins ${n} personnes le suivent.`,
@@ -537,4 +560,21 @@ Si vous n'avez rien demandé, ignorez ce courriel.
 --
 ${p.service} — ${p.baseUrl}`,
   },
+  // Made-up feeds for the example emails (src/web/preview.ts)
+  mailSample: [
+    {
+      title: 'Le Petit Jardin',
+      items: [
+        { title: 'Que semer dès la première semaine douce ?', summary: 'Les pois, les épinards et les fèves vont directement en pleine terre. Les tomates attendront encore un peu, même si le soleil donne envie.' },
+        { title: 'Une mare dans un vieux lavabo', summary: "Quarante litres d'eau, trois plantes, et la première grenouille est arrivée en moins d'un mois." },
+      ],
+    },
+    {
+      title: 'Mairie de Saint-Exemple',
+      items: [
+        { title: 'Bibliothèque : nouveaux horaires', summary: "La bibliothèque ouvre désormais le mercredi soir jusqu'à 20 heures et ferme le lundi matin." },
+        { title: "Travaux rue de la Gare jusqu'à vendredi", summary: 'Circulation alternée entre la boulangerie et la poste. Les bus passent normalement.' },
+      ],
+    },
+  ],
 };

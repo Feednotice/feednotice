@@ -4,6 +4,18 @@ Versions follow [semantic versioning](https://semver.org): a database schema cha
 setting that must be changed is called out under **Upgrading**. Images:
 `ghcr.io/feednotice/feednotice`, `-mta`, `-backup`, tagged with the version.
 
+## Unreleased
+
+**Upgrading**: the database schema goes from 8 to 9 at start-up. Set `MAIL_COLOR` to your colour.
+
+- **Emails redesigned**: digests, confirmation and sign-in links share one layout that adapts to
+  phones and dark mode, with a button for the main link. Still nothing loaded from a server, no
+  pixel, no rewritten link; the text version is unchanged.
+- **Readers choose a style** on their account page: classic, compact (titles only), large type or
+  plain text (no HTML at all), with an example of each (`/email-preview`).
+- **Publishers with a paid plan have their look in emails**: logo (inside the email), colour,
+  font and a line of text, above their own entries and on the confirmation email, with previews.
+
 ## 0.6.0 (2026-12-16)
 
 Includes 0.5.1, which was not released on its own.

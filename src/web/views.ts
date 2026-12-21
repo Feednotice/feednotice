@@ -5,12 +5,13 @@ import type { Config } from '../config.ts';
 import type { ParsedEntry, ParsedFeed } from '../feed/parse.ts';
 import { truncate } from '../feed/text.ts';
 import { formatDate, INTL_TAGS, LOCALES, messages, type Locale, type Messages } from '../i18n/index.ts';
+import { MAIL_FONTS, MAIL_LOGO_MAX_BYTES, MAIL_STYLES, type MailFont, type MailStyle } from '../mail/design.ts';
 import type { Cadence } from '../model.ts';
 import { CADENCES } from '../model.ts';
 import type { DiscoveredFeed } from '../feed/discover.ts';
 import type { Section } from '../i18n/en.ts';
 import {
-  COUNT_FLOOR, LOGO_MAX_BYTES, NAME_MAX, TERMS_DATE, verificationDnsName, verificationFileUrl, verificationRecord, WELCOME_MAX,
+  COUNT_FLOOR, LOGO_MAX_BYTES, NAME_MAX, TAGLINE_MAX, TERMS_DATE, verificationDnsName, verificationFileUrl, verificationRecord, WELCOME_MAX,
   type DomainRow, type FeedStats, type Plan, type PublisherRow, type WeekRow,
 } from '../publishers.ts';
 import type { SubscriptionListItem } from '../subscriptions.ts';
@@ -375,6 +376,7 @@ export interface AccountExtras {
   planUntil: number | null;
   result: string | null;
   digest?: AccountDigest;
+  mailStyle?: MailStyle;
 }
 
 export function accountPage(
@@ -399,6 +401,7 @@ export function accountPage(
 <p class="muted">${esc(m.accountAddress(email))}${extras.watch ? ` · ${esc(m.accountPlan(m.watchPlanName))}${extras.planUntil ? ` ${esc(m.publisherPlanUntil(formatDate(locale, config.timeZone, extras.planUntil)))}` : ''}` : ''}</p>
 ${notice}
 ${extras.digest && subs.length ? digestForm(p, action, extras.digest) : ''}
+${extras.mailStyle && subs.length ? styleForm(p, action, extras.mailStyle) : ''}
 ${subs.length === 0 ? `<p>${esc(m.accountNone)}</p>` : `<table>
 <thead><tr><th>${esc(m.accountColFeed)}</th><th></th></tr></thead>
 <tbody>
@@ -455,6 +458,19 @@ ${hidden('action', 'pause')}${hidden('subscription', s.id)}${langInput(p)}
 </details>`;
   }).join('\n')}
 <p class="muted">${esc(m.accountPauseNote)}</p>`;
+}
+
+/** How the reader's emails look, with an example of each style. */
+function styleForm(p: Page, action: string, current: MailStyle): string {
+  const { m, locale } = p;
+  return `<h2>${esc(m.accountStyleHeading)}</h2>
+<form action="${esc(action)}" method="post">
+<input type="hidden" name="action" value="style">${langInput(p)}
+<fieldset><legend>${esc(m.accountStyleLabel)}</legend>
+${MAIL_STYLES.map((s) => `<div class="check"><input id="style-${s}" name="style" type="radio" value="${s}"${s === current ? ' checked' : ''}> <label for="style-${s}">${esc(m.mailStyles[s])}</label> · <a href="${esc(withLang(`/email-preview?style=${s}`, locale))}" aria-label="${esc(`${m.accountStyleExample}: ${m.mailStyles[s]}`)}">${esc(m.accountStyleExample)}</a></div>`).join('\n')}
+</fieldset>
+<button type="submit">${esc(m.accountDigestSave)}</button>
+</form>`;
 }
 
 /** How often, at what time and on what day: one digest for all the reader's feeds. */
@@ -602,7 +618,21 @@ ${extras.logo ? `<img class="publisher-logo" src="${esc(extras.logo)}" alt="${es
 <input id="logo" name="logo" type="url" maxlength="500" value="${esc(publisher.logo_url)}" placeholder="https://">
 <p class="muted">${esc(m.publisherLogoHint(Math.round(LOGO_MAX_BYTES / 1024)))}</p>
 <button type="submit">${esc(m.publisherLogoSave)}</button>
-</form>`}
+</form>
+<h2>${esc(m.publisherMailHeading)}</h2>
+<p>${esc(m.publisherMailIntro)}</p>
+<form action="${esc(action)}" method="post">
+${hidden('action', 'mail')}${langInput(p)}
+<label for="mail-color">${esc(m.publisherMailColor)}</label>
+<input id="mail-color" name="color" type="color" value="${esc(publisher.mail_color || config.mailColor)}">
+<label for="mail-font">${esc(m.publisherMailFont)}</label>
+<select id="mail-font" name="font">${(Object.keys(MAIL_FONTS) as MailFont[]).map((f) => `<option value="${f}"${f === publisher.mail_font ? ' selected' : ''}>${esc(m.mailFonts[f])}</option>`).join('')}</select>
+<label for="mail-tagline">${esc(m.publisherMailTagline)}</label>
+<input id="mail-tagline" name="tagline" type="text" maxlength="${TAGLINE_MAX}" value="${esc(publisher.mail_tagline)}">
+<p class="muted">${esc(m.publisherMailLogo(Math.round(MAIL_LOGO_MAX_BYTES / 1024)))}</p>
+<button type="submit">${esc(m.publisherSave)}</button>
+</form>
+<p><a href="${esc(withLang(`${action}/digest`, locale))}">${esc(m.publisherMailSeeDigest)}</a> · <a href="${esc(withLang(`${action}/confirmation`, locale))}">${esc(m.publisherMailSeeConfirmation)}</a></p>`}
 
 <h2>${esc(m.publisherDomainsHeading)}</h2>
 ${domains.length === 0 ? `<p>${esc(m.publisherNoDomain)}</p>` : domains.map((d) => `<div class="publisher">

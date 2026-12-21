@@ -6,12 +6,13 @@ import { transaction } from './db.ts';
 import { loadFeedCached, normalizeFeedUrl, upsertFeed } from './feeds.ts';
 import type { FeedErrorCode } from './i18n/en.ts';
 import type { Locale } from './i18n/index.ts';
+import { isMailStyle } from './mail/design.ts';
 import { sendInBackground } from './mail/quota.ts';
 import { renderAlreadySubscribedMail, renderConfirmationMail, renderManageLinkMail } from './mail/render.ts';
 import type { Cadence, FeedRow, SubscriberRow, SubscriptionRow } from './model.ts';
 import { CADENCES } from './model.ts';
 import { allow, DAY, HOUR } from './ratelimit.ts';
-import { hasExtras, publisherForLoadedFeed } from './publishers.ts';
+import { hasExtras, mailBranding, publisherForLoadedFeed } from './publishers.ts';
 import { describeSchedule, rescheduleReader } from './schedule.ts';
 import { count, countFeedWeek } from './stats.ts';
 import { fingerprint, signToken } from './tokens.ts';
@@ -87,13 +88,14 @@ export async function requestSubscription(
   if (subscriber.status === 'suspended') return { kind: 'sent' };
 
   if (subscription.status === 'active') {
-    sendInBackground(ctx, renderAlreadySubscribedMail(config, subscriber.locale, feed, email));
+    sendInBackground(ctx, renderAlreadySubscribedMail(config, subscriber.locale, feed, email, subscriber.mail_style));
   } else {
     const token = signToken(config.secret, 'confirm', subscription.id, now + config.pendingTtlDays * DAY);
     const publisher = publisherForLoadedFeed(ctx, loaded);
     const welcome = publisher && hasExtras(publisher, now) && publisher.welcome_text.trim()
       ? { name: publisher.name || publisher.domain, text: publisher.welcome_text } : null;
-    sendInBackground(ctx, renderConfirmationMail(config, subscriber.locale, feed, email, `${config.baseUrl}/c/${token}`, describeSchedule(config, subscriber.locale, subscriber, now), welcome), () => count(ctx, 'sub.requested'));
+    sendInBackground(ctx, renderConfirmationMail(config, subscriber.locale, feed, email, `${config.baseUrl}/c/${token}`, describeSchedule(config, subscriber.locale, subscriber, now), welcome,
+      { style: subscriber.mail_style, branding: publisher ? mailBranding(ctx, publisher) : null }), () => count(ctx, 'sub.requested'));
   }
   return { kind: 'sent' };
 }
@@ -173,6 +175,11 @@ export function setSchedule(ctx: Ctx, subscriberId: number, cadence: Cadence | n
   rescheduleReader(ctx, subscriberId);
 }
 
+/** How the reader's emails look; an unknown style is ignored. */
+export function setMailStyle(ctx: Ctx, subscriberId: number, style: string | null): void {
+  if (isMailStyle(style)) ctx.db.prepare('UPDATE subscribers SET mail_style = ? WHERE id = ?').run(style, subscriberId);
+}
+
 export function setLocale(ctx: Ctx, subscriberId: number, locale: Locale): void {
   ctx.db.prepare('UPDATE subscribers SET locale = ? WHERE id = ?').run(locale, subscriberId);
 }
@@ -200,7 +207,7 @@ export async function requestManageLink(ctx: Ctx, rawEmail: string, ip: string):
   const subscriber = db.prepare("SELECT * FROM subscribers WHERE email = ? AND status = 'active'").get(email) as unknown as SubscriberRow | undefined;
   if (subscriber) {
     const token = signToken(config.secret, 'manage', subscriber.id, now + DAY);
-    sendInBackground(ctx, renderManageLinkMail(config, subscriber.locale, email, `${config.baseUrl}/m/${token}`));
+    sendInBackground(ctx, renderManageLinkMail(config, subscriber.locale, email, `${config.baseUrl}/m/${token}`, subscriber.mail_style));
   }
   return 'sent';
 }

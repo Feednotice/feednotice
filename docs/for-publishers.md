@@ -89,6 +89,12 @@ A paid plan adds:
   (100 KB at most) on one of their verified domains. The service copies it once and serves it
   itself, so readers' browsers load nothing from the publisher's site. SVG is refused, since it
   can carry scripts. The logo disappears if the domain proof is lost;
+- **their look in emails**: a colour, one of four fonts, a line under their name, and their logo,
+  on the confirmation email and above their entries in each reader's digest. The rest of the
+  digest is not theirs: it gathers other sites too, in the style the reader chose. The logo is
+  carried inside the email, never loaded from a server; it must be a PNG or JPEG of 40 KB at most
+  (WebP stays on the web page: Outlook cannot show it). There is no custom HTML. The publisher
+  space shows an example of both emails. A feed that redirects to another host never gets the look;
 - **the welcome text in the confirmation email**, set apart under "A word from <name>:";
 - **week by week**: subscriptions confirmed and readers who left (unsubscribed, or erased their
   address), per feed and per week, for feeds followed by at least 5 people. Weeks start on Monday

@@ -1,13 +1,18 @@
-// Email templates. Text first: everything must read without images or HTML.
-// The HTML version only adds clickable links: no image, no pixel, no rewritten link.
-// Each email is written in the subscriber's language.
+// Email templates. Text first: everything must read without images or HTML. The HTML version
+// (src/mail/design.ts) adds the look and clickable links: nothing loaded from a server, no
+// pixel, no rewritten link. Each email is written in the subscriber's language, in the style
+// they chose; 'text' sends no HTML at all.
 
 import type { Config } from '../config.ts';
 import { truncate } from '../feed/text.ts';
 import { formatDate, messages, type Locale } from '../i18n/index.ts';
 import type { Cadence, EntryRow, FeedRow } from '../model.ts';
 import { signToken } from '../tokens.ts';
-import type { OutgoingMail } from './mailer.ts';
+import {
+  esc, heading as title, Images, item, letter, link, mailPage, note as noteBox, paragraphs, sectionHeader, soft,
+  type MailBranding, type MailStyle, type PageOptions,
+} from './design.ts';
+import type { MailAttachment, OutgoingMail } from './mailer.ts';
 
 export function entryLink(entry: Pick<EntryRow, 'link'>, feed: Pick<FeedRow, 'site_url' | 'url'>): string {
   return entry.link ?? feed.site_url ?? feed.url;
@@ -17,19 +22,15 @@ export function unsubscribeUrl(config: Config, subscriptionId: number): string {
   return `${config.baseUrl}/u/${signToken(config.secret, 'unsubscribe', subscriptionId)}`;
 }
 
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+/** The HTML of an email, unless the reader wants plain text. */
+function dressed(style: MailStyle, build: () => { html: string; attachments?: MailAttachment[] }): { html?: string; attachments?: MailAttachment[] } {
+  if (style === 'text') return {};
+  const { html, attachments } = build();
+  return attachments?.length ? { html, attachments } : { html };
 }
 
-function htmlParagraphs(text: string): string {
-  return text.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('\n');
-}
-
-function htmlPage(locale: Locale, body: string): string {
-  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>
-<body style="font-family: Georgia, serif; font-size: 17px; line-height: 1.5; color: #1a1a1a; max-width: 38em; margin: 0 auto; padding: 1em;">
-${body}
-</body></html>`;
+function pageOptions(config: Config, locale: Locale, style: MailStyle, preheader = '', color = config.mailColor): PageOptions {
+  return { locale, service: config.serviceName, color, style, preheader };
 }
 
 /** Common footer of subscription emails. */
@@ -45,10 +46,9 @@ function footer(config: Config, locale: Locale, feed: FeedRow, subscriptionId: n
     `${msg.label(m.footerManage)} ${manage}`,
     m.footerNoTracking(config.serviceName),
   ].join('\n');
-  const html = `<hr style="border: 0; border-top: 1px solid #ccc; margin-top: 2em;">
-<p style="font-size: 14px; color: #555;">${esc(m.footerWhyShort(feed.title))}<br>
-<a href="${esc(unsub)}">${esc(m.footerUnsubscribe)}</a> · <a href="${esc(manage)}">${esc(m.footerManage)}</a><br>
-${esc(m.footerNoTracking(config.serviceName))}</p>`;
+  const html = `${esc(m.footerWhyShort(feed.title))}<br>
+${link(unsub, m.footerUnsubscribe, config.mailColor)} · ${link(manage, m.footerManage, config.mailColor)}<br>
+${esc(m.footerNoTracking(config.serviceName))}`;
   return { text, html };
 }
 
@@ -90,20 +90,21 @@ interface DigestSection<S> { source: S; feed: FeedRow; items: DigestItem[]; more
  * then "N more on <site>"; past DIGEST_MAX_BYTES (Gmail clips long emails), summaries are left
  * out, feed by feed from the one that takes the most room.
  */
-function digestSections<S extends { feed: FeedRow; entries: EntryRow[] }>(config: Config, locale: Locale, sections: S[], summaryMax: number): DigestSection<S>[] {
+function digestSections<S extends { feed: FeedRow; entries: EntryRow[] }>(config: Config, locale: Locale, sections: S[], summaryMax: number, style: MailStyle): DigestSection<S>[] {
   const out = sections.map((s) => {
     const shown = s.entries.slice(-config.digestMaxPerFeed);
     return {
       source: s,
       feed: s.feed,
-      items: shown.map((e) => ({ e, date: formatDate(locale, config.timeZone, e.published_at), summary: truncate(e.summary, summaryMax), link: entryLink(e, s.feed) })),
+      items: shown.map((e) => ({ e, date: formatDate(locale, config.timeZone, e.published_at), summary: style === 'compact' ? '' : truncate(e.summary, summaryMax), link: entryLink(e, s.feed) })),
       more: s.entries.length - shown.length,
       moreLink: s.feed.site_url ?? s.feed.url,
     };
   });
-  const weight = (i: DigestItem) => Buffer.byteLength(i.e.title) + 2 * Buffer.byteLength(i.link) + i.date.length + 200;
+  // The HTML around each entry and each feed, measured (test/mail-design.test.ts checks the total).
+  const weight = (i: DigestItem) => Buffer.byteLength(i.e.title) + Buffer.byteLength(i.link) + i.date.length + 300;
   const summaries = (s: DigestSection<S>) => s.items.reduce((n, i) => n + Buffer.byteLength(i.summary), 0);
-  let size = out.reduce((n, s) => n + s.items.reduce((m, i) => m + weight(i), 0) + summaries(s) + 300, 2000);
+  let size = out.reduce((n, s) => n + s.items.reduce((m, i) => m + weight(i), 0) + summaries(s) + 700, 3300);
   for (const s of [...out].sort((a, b) => summaries(b) - summaries(a))) {
     if (size <= config.digestMaxBytes) break;
     size -= summaries(s);
@@ -119,28 +120,41 @@ function noticeLines(config: Config, locale: Locale, n: DigestNotice | null): { 
   const line = n.kind === 'trial-ends' ? m.trialEnds(formatDate(locale, config.timeZone, n.at), msg.cadence[n.then]) : m.dailyNeedsPlan(msg.cadence[n.then]);
   return {
     text: [line, ...(n.url ? [`${msg.label(m.keepDaily)} ${n.url}`] : []), ''],
-    html: `<p style="background: #f3f1ea; padding: 0.6em 0.8em; font-size: 15px;">${esc(line)}${n.url ? ` <a href="${esc(n.url)}">${esc(m.keepDaily)}</a>` : ''}</p>`,
+    html: noteBox(`${esc(line)}${n.url ? ` ${link(n.url, m.keepDaily, config.mailColor)}` : ''}`),
   };
 }
 
-function moreLine(locale: Locale, s: { more: number; moreLink: string }): { text: string[]; html: string } {
+function moreLine(config: Config, locale: Locale, s: { more: number; moreLink: string }): { text: string[]; html: string } {
   if (s.more <= 0) return { text: [], html: '' };
   const label = messages(locale).mail.moreOn(s.more, hostOf(s.moreLink));
-  return { text: [`${label}: ${s.moreLink}`, ''], html: `<p><a href="${esc(s.moreLink)}">${esc(label)}</a></p>` };
+  return { text: [`${label}: ${s.moreLink}`, ''], html: `<p style="margin:20px 0 0">${link(s.moreLink, label, config.mailColor)}</p>` };
+}
+
+/** What a digest looks like: the reader's style, and the publisher's look (paid plans). */
+export interface DigestLook { style?: MailStyle; branding?: MailBranding | null }
+
+/** Shown next to the subject in the list of messages: the first titles. */
+function preheaderOf(sections: { items: DigestItem[] }[]): string {
+  return truncate(sections.flatMap((s) => s.items.slice(-2).reverse().map((i) => i.e.title)).slice(0, 4).join(' · '), 140);
+}
+
+function itemsHtml(config: Config, s: { items: DigestItem[] }, style: MailStyle, branding: MailBranding | null, level: 2 | 3): string {
+  return s.items.map((i) => item({ title: i.e.title, link: i.link, date: i.date, summary: i.summary }, style, config.mailColor, branding?.font ?? 'serif', level)).join('\n');
 }
 
 /** A digest with a single feed: it comes from that feed, as before. */
 export function renderDigestMail(
   config: Config, locale: Locale, feed: FeedRow, entries: EntryRow[], to: string, subscriptionId: number, kind: Cadence,
-  extra: DigestNotice | null = null,
+  extra: DigestNotice | null = null, look: DigestLook = {},
 ): OutgoingMail {
   const m = messages(locale).mail;
   const n = entries.length;
   const heading = m.digestHeading[kind];
+  const { style = 'classic', branding = null } = look;
   const f = footer(config, locale, feed, subscriptionId);
-  const [section] = digestSections(config, locale, [{ feed, entries }], 400);
+  const [section] = digestSections(config, locale, [{ feed, entries }], 400, style);
   const note = noticeLines(config, locale, extra);
-  const more = moreLine(locale, section);
+  const more = moreLine(config, locale, section);
   const text = [
     `${heading} — ${feed.title}`,
     '',
@@ -149,20 +163,21 @@ export function renderDigestMail(
     ...more.text,
     f.text,
   ].join('\n');
-  const html = htmlPage(locale, `<h1 style="font-size: 22px;">${esc(heading)}</h1>
-<p style="color: #555;">${esc(feed.title)}</p>
-${note.html}
-${section.items.map((b) => `<h2 style="font-size: 18px; margin-bottom: 0.2em;"><a href="${esc(b.link)}">${esc(b.e.title)}</a></h2>
-${b.date ? `<p style="color: #555; margin-top: 0;">${esc(b.date)}</p>` : ''}
-${b.summary ? htmlParagraphs(b.summary) : ''}`).join('\n')}
-${more.html}
-${f.html}`);
   return {
     to,
     fromName: fromName(config, locale, feed),
     subject: `${heading} (${m.count(n)}) — ${truncate(headerText(feed.title), 80)}`,
     text,
-    html,
+    ...dressed(style, () => {
+      const images = new Images();
+      const body = `${title(heading, style)}
+${soft(esc(m.count(n)), style)}
+${note.html}
+${sectionHeader(feed.title, style, config.mailColor, branding, images)}
+${itemsHtml(config, section, style, branding, 3)}
+${more.html}`;
+      return { html: mailPage(pageOptions(config, locale, style, preheaderOf([section])), body, f.html), attachments: images.attachments };
+    }),
     headers: listHeaders(config, feed, subscriptionId),
   };
 }
@@ -172,10 +187,13 @@ export function stopDigestUrl(config: Config, subscriberId: number): string {
   return `${config.baseUrl}/u/digest/${signToken(config.secret, 'stop-digest', subscriberId)}`;
 }
 
+/** Links that should not draw the eye. */
+const SOFT_LINK = '#5b5b57';
+
 /** One digest gathering several feeds: a section per feed, each with its own unsubscribe link. */
 export function renderMergedDigestMail(
-  config: Config, locale: Locale, sections: { subscriptionId: number; feed: FeedRow; entries: EntryRow[] }[],
-  to: string, subscriberId: number, kind: Cadence, extra: DigestNotice | null = null,
+  config: Config, locale: Locale, sections: { subscriptionId: number; feed: FeedRow; entries: EntryRow[]; branding?: MailBranding | null }[],
+  to: string, subscriberId: number, kind: Cadence, extra: DigestNotice | null = null, style: MailStyle = 'classic',
 ): OutgoingMail {
   const msg = messages(locale);
   const m = msg.mail;
@@ -184,7 +202,7 @@ export function renderMergedDigestMail(
   const stop = stopDigestUrl(config, subscriberId);
   const manage = `${config.baseUrl}/account?lang=${locale}`;
   const note = noticeLines(config, locale, extra);
-  const blocks = digestSections(config, locale, sections, 300).map((s) => ({ ...s, unsub: unsubscribeUrl(config, s.source.subscriptionId), moreOn: moreLine(locale, s) }));
+  const blocks = digestSections(config, locale, sections, 300, style).map((s) => ({ ...s, unsub: unsubscribeUrl(config, s.source.subscriptionId), moreOn: moreLine(config, locale, s) }));
   const text = [
     heading,
     '',
@@ -203,25 +221,26 @@ export function renderMergedDigestMail(
     `${msg.label(m.footerManage)} ${manage}`,
     m.footerNoTracking(config.serviceName),
   ].join('\n');
-  const html = htmlPage(locale, `<h1 style="font-size: 22px;">${esc(heading)}</h1>
-${note.html}
-${blocks.map((b) => `<h2 style="font-size: 20px; margin-top: 1.6em; border-bottom: 1px solid #ccc;">${esc(b.feed.title)}</h2>
-${b.items.map((i) => `<h3 style="font-size: 17px; margin-bottom: 0.2em;"><a href="${esc(i.link)}">${esc(i.e.title)}</a></h3>
-${i.date ? `<p style="color: #555; margin-top: 0;">${esc(i.date)}</p>` : ''}
-${i.summary ? htmlParagraphs(i.summary) : ''}`).join('\n')}
-${b.moreOn.html}
-<p style="font-size: 14px;"><a href="${esc(b.unsub)}">${esc(m.mergedUnsubscribeFeed)}</a></p>`).join('\n')}
-<hr style="border: 0; border-top: 1px solid #ccc; margin-top: 2em;">
-<p style="font-size: 14px; color: #555;">${esc(m.mergedWhy(sections.length, kind))}<br>
-<a href="${esc(stop)}">${esc(m.mergedStop)}</a> · <a href="${esc(manage)}">${esc(m.footerManage)}</a><br>
-${esc(m.footerNoTracking(config.serviceName))}</p>`);
   const host = new URL(config.baseUrl).hostname;
   return {
     to,
     fromName: config.serviceName,
     subject: m.mergedSubject(kind, n, sections.length),
     text,
-    html,
+    ...dressed(style, () => {
+      const images = new Images();
+      const body = `${title(heading, style)}
+${soft(blocks.map((b) => `${esc(b.feed.title)}&nbsp;(${b.source.entries.length})`).join(' · '), style)}
+${note.html}
+${blocks.map((b) => `${sectionHeader(b.feed.title, style, config.mailColor, b.source.branding ?? null, images)}
+${itemsHtml(config, b, style, b.source.branding ?? null, 3)}
+${b.moreOn.html}
+${soft(link(b.unsub, m.mergedUnsubscribeFeed, SOFT_LINK), style, '16px 0 0')}`).join('\n')}`;
+      const foot = `${esc(m.mergedWhy(sections.length, kind))}<br>
+${link(stop, m.mergedStop, config.mailColor)} · ${link(manage, m.footerManage, config.mailColor)}<br>
+${esc(m.footerNoTracking(config.serviceName))}`;
+      return { html: mailPage(pageOptions(config, locale, style, preheaderOf(blocks)), body, foot), attachments: images.attachments };
+    }),
     headers: {
       'List-Unsubscribe': `<${stop}>`,
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
@@ -230,44 +249,49 @@ ${esc(m.footerNoTracking(config.serviceName))}</p>`);
   };
 }
 
+/** Subject, text and HTML of one of the service's own letters: the text is the reference. */
+function asLetter(config: Config, locale: Locale, style: MailStyle, subject: string, text: string, action: { url: string; label: string } | null = null): Pick<OutgoingMail, 'subject' | 'text' | 'html'> {
+  return { subject, text, ...dressed(style, () => ({ html: letter(pageOptions(config, locale, style), subject, text, action, config.baseUrl) })) };
+}
+
 /** A publisher has more subscribers than their plan sponsors (src/schedule.ts). */
 export function renderCeilingMail(config: Config, locale: Locale, to: string, p: { plan: string; subscribers: number; ceiling: number }): OutgoingMail {
   const m = messages(locale).mail;
   return {
     to,
     fromName: config.serviceName,
-    subject: m.ceilingSubject(config.serviceName),
-    text: m.ceilingBody({ ...p, service: config.serviceName, contact: config.contactEmail }),
+    ...asLetter(config, locale, 'classic', m.ceilingSubject(config.serviceName), m.ceilingBody({ ...p, service: config.serviceName, contact: config.contactEmail })),
     headers: { 'Auto-Submitted': 'auto-generated' },
   };
 }
 
 /** The feed no longer answers: what happens next, and how to stop now. */
-export function renderDeadFeedMail(config: Config, locale: Locale, feed: FeedRow, to: string, subscriptionId: number, endsAt: number): OutgoingMail {
+export function renderDeadFeedMail(config: Config, locale: Locale, feed: FeedRow, to: string, subscriptionId: number, endsAt: number, style: MailStyle = 'classic'): OutgoingMail {
   const msg = messages(locale);
   const m = msg.mail;
   const since = formatDate(locale, config.timeZone, feed.last_success_at ?? feed.created_at);
   const until = formatDate(locale, config.timeZone, endsAt);
   const f = footer(config, locale, feed, subscriptionId);
-  const paragraphs = m.deadBody({ feed: feed.title, url: feed.url, since, until });
+  const body = m.deadBody({ feed: feed.title, url: feed.url, since, until });
+  const subject = m.deadSubject(truncate(headerText(feed.title), 100));
   return {
     to,
     fromName: fromName(config, locale, feed),
-    subject: m.deadSubject(truncate(headerText(feed.title), 100)),
-    text: [...paragraphs.flatMap((p) => [p, '']), f.text].join('\n'),
-    html: htmlPage(locale, `${paragraphs.map((p) => `<p>${esc(p)}</p>`).join('\n')}\n${f.html}`),
+    subject,
+    text: [...body.flatMap((p) => [p, '']), f.text].join('\n'),
+    ...dressed(style, () => ({ html: mailPage(pageOptions(config, locale, style), `${title(subject, style)}\n${body.map((p) => paragraphs(p, ';margin-top:14px')).join('\n')}`, f.html) })),
     headers: listHeaders(config, feed, subscriptionId),
   };
 }
 
 /** The operator blocked the feed: the subscription has ended. */
-export function renderFeedRemovedMail(config: Config, locale: Locale, feed: FeedRow, to: string): OutgoingMail {
+export function renderFeedRemovedMail(config: Config, locale: Locale, feed: FeedRow, to: string, style: MailStyle = 'classic'): OutgoingMail {
   const m = messages(locale).mail;
   return {
     to,
     fromName: config.serviceName,
-    subject: m.removedSubject(truncate(headerText(feed.title || hostOf(feed.url)), 100)),
-    text: m.removedBody({ feed: feed.title, url: feed.url, service: config.serviceName, contact: config.contactEmail }),
+    ...asLetter(config, locale, style, m.removedSubject(truncate(headerText(feed.title || hostOf(feed.url)), 100)),
+      m.removedBody({ feed: feed.title, url: feed.url, service: config.serviceName, contact: config.contactEmail })),
     headers: { 'Auto-Submitted': 'auto-generated' },
   };
 }
@@ -280,50 +304,61 @@ export interface ConfirmWelcome {
 
 export function renderConfirmationMail(
   config: Config, locale: Locale, feed: FeedRow, to: string, confirmUrl: string, schedule: string, welcome: ConfirmWelcome | null = null,
+  look: DigestLook = {},
 ): OutgoingMail {
   const msg = messages(locale);
   const quoted = welcome ? `\n\n${msg.mail.welcomeFrom(welcome.name)}\n\n${welcome.text.trim().split('\n').map((l) => `  ${l}`.trimEnd()).join('\n')}` : '';
+  const { style = 'classic', branding = null } = look;
+  const subject = msg.mail.confirmSubject(hostOf(feed.url));
+  const text = msg.mail.confirmBody({
+    feed: feed.title, url: feed.url, welcome: quoted, cadence: schedule, link: confirmUrl, days: config.pendingTtlDays,
+    service: config.serviceName, baseUrl: config.baseUrl, contact: config.contactEmail,
+  });
   return {
     to,
     fromName: config.serviceName,
-    subject: msg.mail.confirmSubject(hostOf(feed.url)),
-    text: msg.mail.confirmBody({
-      feed: feed.title, url: feed.url, welcome: quoted, cadence: schedule, link: confirmUrl, days: config.pendingTtlDays,
-      service: config.serviceName, baseUrl: config.baseUrl, contact: config.contactEmail,
+    subject,
+    text,
+    ...dressed(style, () => {
+      const images = new Images();
+      const header = branding ? sectionHeader(branding.name, style, config.mailColor, branding, images).replace(/margin:\d+px 0 0/, 'margin:0') : '';
+      // The button keeps the service's colour: this email asks for a decision, in the service's name.
+      const html = letter(pageOptions(config, locale, style), subject, text, { url: confirmUrl, label: msg.confirmButton }, config.baseUrl, header);
+      return { html, attachments: images.attachments };
     }),
     headers: { 'Auto-Submitted': 'auto-generated' },
   };
 }
 
-export function renderAlreadySubscribedMail(config: Config, locale: Locale, feed: FeedRow, to: string): OutgoingMail {
+export function renderAlreadySubscribedMail(config: Config, locale: Locale, feed: FeedRow, to: string, style: MailStyle = 'classic'): OutgoingMail {
   const m = messages(locale).mail;
   return {
     to,
     fromName: config.serviceName,
-    subject: m.alreadySubject(hostOf(feed.url)),
-    text: m.alreadyBody({ feed: feed.title, manage: `${config.baseUrl}/account?lang=${locale}`, service: config.serviceName, baseUrl: config.baseUrl }),
+    ...asLetter(config, locale, style, m.alreadySubject(hostOf(feed.url)),
+      m.alreadyBody({ feed: feed.title, manage: `${config.baseUrl}/account?lang=${locale}`, service: config.serviceName, baseUrl: config.baseUrl })),
     headers: { 'Auto-Submitted': 'auto-generated' },
   };
 }
 
-export function renderPublisherLinkMail(config: Config, locale: Locale, to: string, link: string): OutgoingMail {
-  const m = messages(locale).mail;
+export function renderPublisherLinkMail(config: Config, locale: Locale, to: string, url: string): OutgoingMail {
+  const msg = messages(locale);
   return {
     to,
     fromName: config.serviceName,
-    subject: m.publisherSubject(config.serviceName),
-    text: m.publisherBody({ link, service: config.serviceName, baseUrl: config.baseUrl }),
+    ...asLetter(config, locale, 'classic', msg.mail.publisherSubject(config.serviceName),
+      msg.mail.publisherBody({ link: url, service: config.serviceName, baseUrl: config.baseUrl }), { url, label: msg.publisherTitle }),
     headers: { 'Auto-Submitted': 'auto-generated' },
   };
 }
 
-export function renderManageLinkMail(config: Config, locale: Locale, to: string, manageUrl: string): OutgoingMail {
-  const m = messages(locale).mail;
+export function renderManageLinkMail(config: Config, locale: Locale, to: string, manageUrl: string, style: MailStyle = 'classic'): OutgoingMail {
+  const msg = messages(locale);
   return {
     to,
     fromName: config.serviceName,
-    subject: m.manageSubject(config.serviceName),
-    text: m.manageBody({ link: manageUrl, service: config.serviceName, baseUrl: config.baseUrl }),
+    ...asLetter(config, locale, style, msg.mail.manageSubject(config.serviceName),
+      msg.mail.manageBody({ link: manageUrl, service: config.serviceName, baseUrl: config.baseUrl }), { url: manageUrl, label: msg.accountTitle }),
     headers: { 'Auto-Submitted': 'auto-generated' },
   };
 }

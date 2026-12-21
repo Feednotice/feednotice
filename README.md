@@ -111,7 +111,7 @@ in the email dropped into `data/outbox/`. Add `&lang=fr` for French.
 | `node src/cli.ts bounce < message` | reads one bounce from standard input (manual use) |
 | `node src/cli.ts doctor` | checks settings, DNS (A, PTR, MX, SPF, DKIM, DMARC), port 25, HTTPS, Spamhaus |
 | `node src/cli.ts block feed\|domain\|address <value> [reason]` | stops carrying a feed or a whole domain (subscribers told, subscriptions ended), or never writes to an address again; `unblock …` undoes, `blocks` lists |
-| `node src/cli.ts publisher plan <email\|domain> free\|pro\|business [until YYYY-MM-DD]` | gives a publisher a paid plan (logo, welcome in the confirmation email, week by week), with an optional end date; `publishers` lists who has what |
+| `node src/cli.ts publisher plan <email\|domain> free\|pro\|business [until YYYY-MM-DD]` | gives a publisher a paid plan (logo, look in emails, welcome in the confirmation email, week by week), with an optional end date; `publishers` lists who has what |
 | `node src/cli.ts reader plan <email> free\|daily\|watch [until YYYY-MM-DD]` | gives a reader a paid plan: daily digests (`daily`), plus keyword filters and pauses per feed (`watch`), with an optional end date |
 | `node src/cli.ts feed sponsor <feed url> on\|off` | every reader of the feed gets it daily (the operator's own sites, say); `feeds sponsored` lists them |
 | `node src/cli.ts stats [days]` | counters per day (default 14): sent, bounces, complaints, subscriptions; current state |
@@ -131,6 +131,7 @@ lists them with example values.
 | `WEBHOOK_SECRET` | — | shared by `mta` and `app` for `/hooks/bounce` (and `/hooks/mail-events`) |
 | `LOCALES` | `en,fr` | languages offered, comma-separated, among `en`, `fr`, `de`, `es` (English always) |
 | `DEFAULT_LOCALE` | `en` | language when neither `?lang=` nor the browser decides |
+| `MAIL_COLOR` | `#3d5570` | colour of the emails: links, buttons ([docs/branding.md](docs/branding.md#emails)) |
 | `MAIL_FROM`, `BOUNCE_ADDRESS`, `REPLY_TO` | —, —, `CONTACT_EMAIL` | sender, envelope sender (bounces), human reply address |
 | `MTA_HOSTNAME`, `POSTMASTER_FORWARD` | — | this sending server's name (PTR/HELO); where postmaster@/abuse@ go |
 | `DKIM_SELECTOR`, `DKIM_KEY_FILE`, `DKIM_DOMAIN` | `fn1`, —, domain of `MAIL_FROM` | DKIM signing by the app |
