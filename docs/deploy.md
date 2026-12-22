@@ -66,12 +66,12 @@ fn1._domainkey.mail.example.org. TXT    "v=DKIM1; k=rsa; p=…"   ; printed by d
 ## 3. Install
 
 ```sh
-git clone --branch v0.6.0 https://github.com/Feednotice/feednotice.git /opt/feednotice
+git clone --branch v0.7.0 https://github.com/Feednotice/feednotice.git /opt/feednotice
 cd /opt/feednotice
 cp .env.example .env && chmod 600 .env
 openssl rand -base64 32 | tr '+/' '-_' | tr -d '='    # run twice: SECRET, WEBHOOK_SECRET
 nano .env                                              # name, secrets, domains, legal notice
-echo FEEDNOTICE_VERSION=0.6.0 >> .env                  # the images of this release
+echo FEEDNOTICE_VERSION=0.7.0 >> .env                  # the images of this release
 docker compose pull
 docker compose run --rm app node src/cli.ts dkim-keygen
 ```
