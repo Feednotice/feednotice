@@ -41,6 +41,8 @@ export interface Config {
   /** The languages offered (LOCALES, comma-separated): English and French unless set. */
   locales: readonly Locale[];
   defaultLocale: Locale;
+  /** Colour of the emails (MAIL_COLOR): links, buttons, the line above the text. */
+  mailColor: string;
   /** From address of subscription emails. */
   mailFrom: string;
   /** Replies to notifications go to a human, not to the sending server. */
@@ -115,6 +117,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (secret.length < 32 && env.NODE_ENV === 'production') throw new Error('SECRET must be at least 32 characters.');
   const mailFrom = env.MAIL_FROM ?? `updates@${new URL(baseUrl).hostname}`;
   const mailDomain = mailFrom.split('@')[1] ?? '';
+  const mailColor = (env.MAIL_COLOR || '#3d5570').toLowerCase();
+  if (!/^#[0-9a-f]{6}$/.test(mailColor)) throw new Error('MAIL_COLOR must be a colour like #1e5f74.');
   const locales = parseLocales(env.LOCALES);
   // Global: every page and email reads it, and it never changes while the service runs.
   offerLocales(locales);
@@ -143,6 +147,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     brandDir: env.BRAND_DIR ?? '',
     pagesDir: env.PAGES_DIR ?? '',
     locales,
+    mailColor,
     defaultLocale: isLocale(env.DEFAULT_LOCALE) ? env.DEFAULT_LOCALE : 'en',
     mailFrom,
     replyTo: env.REPLY_TO ?? contactEmail,

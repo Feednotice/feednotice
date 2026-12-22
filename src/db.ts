@@ -266,6 +266,16 @@ const MIGRATIONS: Migration[] = [
   ALTER TABLE publishers ADD COLUMN ceiling_notice_at INTEGER;
   `,
   },
+  // 9: how emails look (src/mail/design.ts): the reader's style; a publisher's colour, font and
+  // tagline; and the host that really served a feed, since a redirect must not lend a
+  // publisher's look to someone else's feed (null until the feed is next read in full).
+  `
+  ALTER TABLE subscribers ADD COLUMN mail_style TEXT NOT NULL DEFAULT 'classic' CHECK (mail_style IN ('classic', 'compact', 'large', 'text'));
+  ALTER TABLE publishers ADD COLUMN mail_color TEXT NOT NULL DEFAULT '';
+  ALTER TABLE publishers ADD COLUMN mail_font TEXT NOT NULL DEFAULT 'serif' CHECK (mail_font IN ('serif', 'sans', 'humanist', 'mono'));
+  ALTER TABLE publishers ADD COLUMN mail_tagline TEXT NOT NULL DEFAULT '';
+  ALTER TABLE feeds ADD COLUMN served_host TEXT;
+  `,
 ];
 
 export const SCHEMA_VERSION = 1 + MIGRATIONS.length;

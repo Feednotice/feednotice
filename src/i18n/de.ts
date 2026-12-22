@@ -196,6 +196,15 @@ export const de: Messages = {
   accountMonthlyNote: 'Eine monatliche Zusammenfassung kommt am ersten Tag jedes Monats.',
   accountDigestSave: 'Speichern',
   accountPlansLink: 'Die Tarife ansehen',
+  accountStyleHeading: 'Aussehen Ihrer E-Mails',
+  accountStyleLabel: 'Stil',
+  accountStyleExample: 'Beispiel',
+  mailStyles: {
+    classic: 'Klassisch: Titel und Zusammenfassungen',
+    compact: 'Kompakt: nur Titel, für viele Feeds',
+    large: 'Große Schrift',
+    text: 'Nur Text, ohne Formatierung',
+  },
   dailyPlanName: 'Täglich',
 
   publishersTitle: 'Herausgeber',
@@ -273,11 +282,25 @@ export const de: Messages = {
   publisherDeletedText: 'Ihre Adresse, Ihr Profil und Ihre Domains sind gelöscht. Ihre Leserinnen und Leser behalten ihre Abonnements.',
   publisherExpiredText: 'Dieser Link ist nicht mehr gültig. Fordern Sie auf der Seite „Herausgeber“ einen neuen an.',
   publisherPlanUntil: (date) => `bis ${date}`,
-  publisherProHint: (plan) => `Mit dem Tarif ${plan}: Ihr Logo auf der Abonnementseite, Ihr Begrüßungstext in der Bestätigungs-E-Mail sowie Bestätigungen und Abmeldungen Woche für Woche.`,
+  publisherProHint: (plan) => `Mit dem Tarif ${plan}: Ihr Logo auf der Abonnementseite, Ihr Auftritt in den E-Mails, Ihr Begrüßungstext in der Bestätigungs-E-Mail sowie Bestätigungen und Abmeldungen Woche für Woche.`,
   publisherLogoHeading: 'Logo',
   publisherLogoLabel: 'Adresse Ihres Logos',
   publisherLogoHint: (kb) => `Ein PNG-, JPEG- oder WebP-Bild von höchstens ${kb} KB auf einer Ihrer verifizierten Domains. Es wird hierher kopiert: Die Browser der Leser laden es nie von Ihrer Website. Leeren Sie das Feld, um es zu entfernen.`,
   publisherLogoSave: 'Logo speichern',
+  publisherMailHeading: 'Ihr Auftritt in E-Mails',
+  publisherMailIntro: 'Ihr Abschnitt in den Zusammenfassungen Ihrer Leser und die Bestätigungs-E-Mail zeigen Ihr Logo, Ihre Farbe und Ihre Schrift. Der Rest gehört den Lesern: Sie folgen auch anderen Websites.',
+  publisherMailColor: 'Farbe',
+  publisherMailFont: 'Schrift',
+  mailFonts: {
+    serif: 'Mit Serifen (Georgia)',
+    sans: 'Ohne Serifen (Helvetica, Arial)',
+    humanist: 'Rund (Trebuchet, Verdana)',
+    mono: 'Schreibmaschine (Courier)',
+  },
+  publisherMailTagline: 'Eine Zeile unter Ihrem Namen (optional)',
+  publisherMailLogo: (kb) => `Ihr Logo wird in die E-Mail selbst eingefügt und nie von einem Server geladen. Dafür muss es ein PNG- oder JPEG-Bild von höchstens ${kb} KB sein.`,
+  publisherMailSeeDigest: 'Eine Zusammenfassung ansehen',
+  publisherMailSeeConfirmation: 'Die Bestätigungs-E-Mail ansehen',
   publisherGrowthHeading: 'Woche für Woche',
   publisherGrowthIntro: (n) => `Bestätigte Abonnements und abgemeldete Leser pro Woche, für jeden Feed mit mindestens ${n} Abonnenten.`,
   publisherGrowthNone: (n) => `Noch nichts zu zeigen: Ein Feed erscheint hier, sobald ihm mindestens ${n} Personen folgen.`,
@@ -542,4 +565,21 @@ Wenn Sie nichts angefordert haben, ignorieren Sie diese E-Mail.
 --
 ${p.service} — ${p.baseUrl}`,
   },
+  // Made-up feeds for the example emails (src/web/preview.ts)
+  mailSample: [
+    {
+      title: 'Der kleine Garten',
+      items: [
+        { title: 'Was in der ersten warmen Woche gesät wird', summary: 'Erbsen, Spinat und dicke Bohnen kommen direkt in die Erde. Tomaten warten besser noch ein wenig, auch wenn die Sonne lockt.' },
+        { title: 'Ein Teich im alten Waschbecken', summary: 'Vierzig Liter Wasser, drei Pflanzen, und nach einem Monat kam der erste Frosch.' },
+      ],
+    },
+    {
+      title: 'Gemeinde Musterdorf',
+      items: [
+        { title: 'Bibliothek: neue Öffnungszeiten', summary: 'Die Bibliothek öffnet jetzt mittwochs bis 20 Uhr und bleibt montagvormittags geschlossen.' },
+        { title: 'Bauarbeiten in der Bahnhofstraße bis Freitag', summary: 'Zwischen Bäckerei und Post wird der Verkehr wechselweise geführt. Die Busse fahren wie gewohnt.' },
+      ],
+    },
+  ],
 };

@@ -115,10 +115,10 @@ export function upsertFeed(ctx: Ctx, loaded: LoadedFeed): FeedRow {
   if (existing) return existing;
   const { feed, fetched } = loaded;
   const res = db.prepare(`
-    INSERT INTO feeds (url, title, site_url, hub_url, self_url, etag, last_modified, body_hash, created_at, last_fetched_at, last_success_at, next_fetch_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    INSERT INTO feeds (url, title, site_url, hub_url, self_url, etag, last_modified, body_hash, created_at, last_fetched_at, last_success_at, next_fetch_at, served_host)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     url, feed.title, feed.siteUrl, feed.hubUrl, feed.selfUrl, fetched.etag, fetched.lastModified, loaded.bodyHash,
-    now, now, now, now + nextInterval(ctx, fetched.maxAgeSeconds),
+    now, now, now, now + nextInterval(ctx, fetched.maxAgeSeconds), new URL(fetched.finalUrl).host,
   );
   const id = Number(res.lastInsertRowid);
   ingestEntries(db, id, feed.entries, now, { baseline: true });
@@ -175,10 +175,11 @@ export async function pollFeed(ctx: Ctx, feed: FeedRow): Promise<PollOutcome> {
 
   // Many servers ignore conditional requests: the body hash avoids re-parsing an unchanged feed.
   const bodyHash = sha(res.body);
+  const servedHost = new URL(res.finalUrl).host;
   const next = now + nextInterval(ctx, res.maxAgeSeconds, websubActive(feed, now));
   if (bodyHash === feed.body_hash) {
-    db.prepare(`UPDATE feeds SET etag = ?, last_modified = ?, last_fetched_at = ?, last_success_at = ?, error_count = 0, last_error = NULL, next_fetch_at = ?, ${ALIVE} WHERE id = ?`)
-      .run(res.etag, res.lastModified, now, now, next, feed.id);
+    db.prepare(`UPDATE feeds SET etag = ?, last_modified = ?, served_host = ?, last_fetched_at = ?, last_success_at = ?, error_count = 0, last_error = NULL, next_fetch_at = ?, ${ALIVE} WHERE id = ?`)
+      .run(res.etag, res.lastModified, servedHost, now, now, next, feed.id);
     return { feedId: feed.id, status: 'unchanged', newEntries: 0 };
   }
 
@@ -195,9 +196,9 @@ export async function pollFeed(ctx: Ctx, feed: FeedRow): Promise<PollOutcome> {
   db.prepare(`UPDATE feeds SET title = ?, site_url = ?,
       websub_expires_at = CASE WHEN hub_url IS ? THEN websub_expires_at ELSE NULL END,
       websub_requested_at = CASE WHEN hub_url IS ? THEN websub_requested_at ELSE NULL END,
-      hub_url = ?, self_url = ?, etag = ?, last_modified = ?, body_hash = ?,
+      hub_url = ?, self_url = ?, etag = ?, last_modified = ?, body_hash = ?, served_host = ?,
       last_fetched_at = ?, last_success_at = ?, error_count = 0, last_error = NULL, next_fetch_at = ?, ${ALIVE} WHERE id = ?`)
-    .run(parsed.title, parsed.siteUrl, parsed.hubUrl, parsed.hubUrl, parsed.hubUrl, parsed.selfUrl, res.etag, res.lastModified, bodyHash, now, now, next, feed.id);
+    .run(parsed.title, parsed.siteUrl, parsed.hubUrl, parsed.hubUrl, parsed.hubUrl, parsed.selfUrl, res.etag, res.lastModified, bodyHash, servedHost, now, now, next, feed.id);
   if (feed.status === 'dead') ctx.log(`feed ${feed.id}: answers again, subscriptions resume`);
   for (const w of parsed.warnings) ctx.log(`feed ${feed.id}: ${w}`);
   if (result.rekeyed) ctx.log(`feed ${feed.id}: ${result.rekeyed} entry(ies) recognized despite a changed identifier`);

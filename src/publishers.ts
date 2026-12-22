@@ -15,8 +15,10 @@ import type { Ctx } from './context.ts';
 import { transaction } from './db.ts';
 import { fetchFeed } from './feed/fetch.ts';
 import type { Locale } from './i18n/index.ts';
+import type { FeedRow } from './model.ts';
+import { imageSize, isColor, isMailFont, MAIL_LOGO_MAX_BYTES, type MailBranding, type MailFont } from './mail/design.ts';
 import { sendInBackground } from './mail/quota.ts';
-import { renderPublisherLinkMail } from './mail/render.ts';
+import { headerText, renderPublisherLinkMail } from './mail/render.ts';
 import { allow, DAY, HOUR } from './ratelimit.ts';
 import { normalizeEmail } from './subscriptions.ts';
 import { fingerprint, signEmailToken } from './tokens.ts';
@@ -30,6 +32,10 @@ export interface PublisherRow {
   /** End of the plan (ms); null: no end. */
   plan_until: number | null;
   logo_url: string;
+  /** Their look in emails: '' = the service's colour. */
+  mail_color: string;
+  mail_font: MailFont;
+  mail_tagline: string;
   locale: Locale;
   created_at: number;
   terms_version: number | null;
@@ -58,6 +64,7 @@ export const TERMS_DATE = Date.UTC(2026, 10, 4);
 export const MAX_DOMAINS = 10;
 export const NAME_MAX = 80;
 export const WELCOME_MAX = 500;
+export const TAGLINE_MAX = 100;
 /** Counts below this are shown as "fewer than 5": nobody can work out who subscribed. */
 export const COUNT_FLOOR = 5;
 const RECHECK_EVERY = 30 * DAY;
@@ -398,6 +405,34 @@ export function logoPath(ctx: Ctx, publisher: Pick<PublisherRow, 'id' | 'plan' |
 export function logoImage(ctx: Ctx, publisherId: number, hash: string): { type: string; body: Buffer } | null {
   const row = ctx.db.prepare('SELECT type, body FROM publisher_logos WHERE publisher_id = ? AND hash = ?').get(publisherId, hash) as { type: string; body: Uint8Array } | undefined;
   return row ? { type: row.type, body: Buffer.from(row.body) } : null;
+}
+
+/** Colour, font and tagline of the publisher's part of emails. Values out of range are ignored. */
+export function setMailLook(ctx: Ctx, publisherId: number, look: { color: string; font: string; tagline: string }): void {
+  ctx.db.prepare('UPDATE publishers SET mail_color = ?, mail_font = ?, mail_tagline = ? WHERE id = ?').run(
+    isColor(look.color) ? look.color.toLowerCase() : '', isMailFont(look.font) ? look.font : 'serif',
+    headerText(look.tagline).slice(0, TAGLINE_MAX).trim(), publisherId,
+  );
+}
+
+/** How a publisher's section and confirmation emails look, if their plan includes it. */
+export function mailBranding(ctx: Ctx, publisher: PublisherRow & { domain?: string }): MailBranding | null {
+  if (!hasExtras(publisher, ctx.now())) return null;
+  let logo: MailBranding['logo'] = null;
+  if (logoPath(ctx, publisher)) {
+    const row = ctx.db.prepare('SELECT type, body, hash FROM publisher_logos WHERE publisher_id = ?').get(publisher.id) as { type: string; body: Uint8Array; hash: string };
+    const body = Buffer.from(row.body);
+    const size = body.length <= MAIL_LOGO_MAX_BYTES ? imageSize(body) : null;
+    if (size) logo = { type: row.type, body, hash: row.hash, ...size };
+  }
+  return { name: publisher.name || publisher.domain || publisher.email, color: publisher.mail_color, font: publisher.mail_font, tagline: publisher.mail_tagline, logo };
+}
+
+/** The look of a feed's section in digests: only if the publisher's own site really serves it. */
+export function feedBranding(ctx: Ctx, feed: Pick<FeedRow, 'url' | 'served_host'>): MailBranding | null {
+  if (!feed.served_host || new URL(feed.url).host !== feed.served_host) return null;
+  const publisher = publisherForFeedUrl(ctx, feed.url);
+  return publisher ? mailBranding(ctx, publisher) : null;
 }
 
 export interface WeekRow {

@@ -58,6 +58,15 @@ neutral. Outside Docker, set `BRAND_DIR` to the folder instead.
 
 ## Emails
 
-Emails carry no image, logo included: a remote image works like a tracking pixel and is blocked
-by default in many mail apps, and the emails must read the same without images. Your service's
-name appears in the sender ("Feed title via Your Service") and in the text.
+`MAIL_COLOR` (in `.env`, `#rrggbb`) is the colour of your emails: links, buttons and the line
+above the text. Where it would be hard to read, on white or in dark mode, it is darkened or
+lightened. Your service's name appears in the sender ("Feed title via Your Service"), above the
+email and in its footer. Try it at `/email-preview`.
+
+Emails never load anything: a remote image works like a tracking pixel and is blocked by default
+in many mail apps. Your own logo is not in them. A publisher with a paid plan can show theirs
+above their own entries ([for-publishers.md](for-publishers.md#paid-plans)): it travels inside
+the email. Everything reads the same without images.
+
+Readers choose how their emails look on their account page: classic, compact (titles only), large
+type, or plain text, which sends no HTML at all.

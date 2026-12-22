@@ -8,8 +8,10 @@ import type { Ctx } from './context.ts';
 import { stmt, transaction } from './db.ts';
 import { MailError } from './mail/mailer.ts';
 import { canSendBulk, sendCounted } from './mail/quota.ts';
+import type { MailBranding } from './mail/design.ts';
 import { renderDigestMail, renderMergedDigestMail, type DigestNotice } from './mail/render.ts';
 import type { Cadence, EntryRow, FeedRow, SubscriberRow } from './model.ts';
+import { feedBranding } from './publishers.ts';
 import { DAY } from './ratelimit.ts';
 import { allowsDaily, effectiveCadence, nextSlot, slotStart, Sponsorship, trialEnd } from './schedule.ts';
 import { count } from './stats.ts';
@@ -108,6 +110,16 @@ export async function sendDigests(ctx: Ctx): Promise<SendReport> {
     }
     return s;
   };
+  // Publishers' looks, read once per feed and pass.
+  const looks = new Map<number, MailBranding | null>();
+  const lookOf = (feed: FeedRow): MailBranding | null => {
+    let look = looks.get(feed.id);
+    if (look === undefined) {
+      look = feedBranding(ctx, feed);
+      looks.set(feed.id, look);
+    }
+    return look;
+  };
   for (const u of readers) {
     const hour = u.digest_hour ?? config.digestHour;
     const weekday = u.digest_weekday ?? config.digestWeekday;
@@ -138,7 +150,7 @@ export async function sendDigests(ctx: Ctx): Promise<SendReport> {
           return { ...report, deferred: true };
         }
         const kind = LONGEST.find((c) => due.some((d) => d.cadence === c)) as Cadence;
-        ok = await deliver(ctx, u, rows, kind, notice(ctx, u, now));
+        ok = await deliver(ctx, u, rows, kind, notice(ctx, u, now), lookOf);
         report.mails += ok ? 1 : 0;
         report.entries += ok ? rows.length : 0;
         report.failures += ok ? 0 : 1;
@@ -163,7 +175,7 @@ function notice(ctx: Ctx, u: SubscriberRow, now: number): DigestNotice | null {
 }
 
 /** Sends one email for `rows` (one reader; one or several subscriptions). */
-async function deliver(ctx: Ctx, u: SubscriberRow, rows: Owed[], kind: Cadence, extra: DigestNotice | null): Promise<boolean> {
+async function deliver(ctx: Ctx, u: SubscriberRow, rows: Owed[], kind: Cadence, extra: DigestNotice | null, lookOf: (feed: FeedRow) => MailBranding | null): Promise<boolean> {
   const { db, config } = ctx;
   const now = ctx.now();
   const feedOf = new Map<number, FeedRow>();
@@ -181,11 +193,12 @@ async function deliver(ctx: Ctx, u: SubscriberRow, rows: Owed[], kind: Cadence, 
   const subscriptionIds = [...new Set(rows.map((r) => r.subscription_id))];
   const sections = subscriptionIds.map((id) => {
     const own = rows.filter((r) => r.subscription_id === id);
-    return { subscriptionId: id, feed: feedOf.get(own[0].feed_id) as FeedRow, entries: own.map(entryOf) };
+    const feed = feedOf.get(own[0].feed_id) as FeedRow;
+    return { subscriptionId: id, feed, entries: own.map(entryOf), branding: lookOf(feed) };
   });
   const mail = sections.length === 1
-    ? renderDigestMail(config, u.locale, sections[0].feed, sections[0].entries, u.email, sections[0].subscriptionId, kind, extra)
-    : renderMergedDigestMail(config, u.locale, sections, u.email, u.id, kind, extra);
+    ? renderDigestMail(config, u.locale, sections[0].feed, sections[0].entries, u.email, sections[0].subscriptionId, kind, extra, { style: u.mail_style, branding: sections[0].branding })
+    : renderMergedDigestMail(config, u.locale, sections, u.email, u.id, kind, extra, u.mail_style);
   try {
     await sendCounted(ctx, mail);
   } catch (e) {

@@ -7,6 +7,7 @@ import { stmt, transaction } from './db.ts';
 import { normalizeFeedUrl } from './feeds.ts';
 import type { Locale } from './i18n/index.ts';
 import { sendCounted } from './mail/quota.ts';
+import type { MailStyle } from './mail/design.ts';
 import { renderFeedRemovedMail } from './mail/render.ts';
 import type { FeedRow } from './model.ts';
 import { normalizeDomain } from './publishers.ts';
@@ -49,11 +50,11 @@ export async function block(ctx: Ctx, kind: BlockKind, input: string, reason: st
   const feeds = (db.prepare('SELECT * FROM feeds').all() as unknown as FeedRow[]).filter((f) => isBlocked(ctx, f.url));
   let notified = 0;
   for (const feed of feeds) {
-    const subs = db.prepare(`SELECT u.email, u.locale FROM subscriptions s JOIN subscribers u ON u.id = s.subscriber_id
-      WHERE s.feed_id = ? AND s.status = 'active' AND u.status = 'active'`).all(feed.id) as { email: string; locale: Locale }[];
+    const subs = db.prepare(`SELECT u.email, u.locale, u.mail_style FROM subscriptions s JOIN subscribers u ON u.id = s.subscriber_id
+      WHERE s.feed_id = ? AND s.status = 'active' AND u.status = 'active'`).all(feed.id) as { email: string; locale: Locale; mail_style: MailStyle }[];
     for (const s of subs) {
       try {
-        await sendCounted(ctx, renderFeedRemovedMail(config, s.locale, feed, s.email));
+        await sendCounted(ctx, renderFeedRemovedMail(config, s.locale, feed, s.email, s.mail_style));
         notified++;
       } catch (e) {
         ctx.log(`feed ${feed.id}: removal notice failed: ${(e as Error).message}`);

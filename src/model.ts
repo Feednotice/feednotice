@@ -1,6 +1,7 @@
 // Row types read from the database.
 
 import type { Locale } from './i18n/index.ts';
+import type { MailStyle } from './mail/design.ts';
 
 /** How often a reader gets their digest: one email per period, gathering all their feeds. */
 export type Cadence = 'daily' | 'weekly' | 'monthly';
@@ -28,6 +29,8 @@ export interface FeedRow {
   dead_at: number | null;
   /** Set by the operator: every reader of this feed may get it daily (see src/schedule.ts). */
   sponsored: number;
+  /** Host that served the feed at its last full reading, redirects followed. */
+  served_host: string | null;
 }
 
 export interface EntryRow {
@@ -75,6 +78,8 @@ export interface SubscriberRow {
   /** Digest hour (0–23) and weekly day (1 = Monday … 7); NULL = service defaults. */
   digest_hour: number | null;
   digest_weekday: number | null;
+  /** How their emails look (src/mail/design.ts). */
+  mail_style: MailStyle;
   /** Not before this time is anything due for this reader: a hint, never a promise. */
   next_digest_at: number;
 }

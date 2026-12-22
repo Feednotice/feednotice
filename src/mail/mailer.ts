@@ -9,12 +9,21 @@ import nodemailer, { type SendMailOptions, type Transporter } from 'nodemailer';
 import type { Config } from '../config.ts';
 import { fingerprint } from '../tokens.ts';
 
+export interface MailAttachment {
+  cid: string;
+  type: string;
+  body: Buffer;
+  filename: string;
+}
+
 export interface OutgoingMail {
   to: string;
   fromName: string;
   subject: string;
   text: string;
   html?: string;
+  /** Images shown inside the email (publishers' logos), referred to by their cid. */
+  attachments?: MailAttachment[];
   headers?: Record<string, string>;
 }
 
@@ -110,6 +119,7 @@ function toNodemailer(mail: OutgoingMail, from: string, envelope: EnvelopeOption
     subject: mail.subject,
     text: mail.text,
     html: mail.html,
+    attachments: mail.html ? mail.attachments?.map((a) => ({ cid: a.cid, contentType: a.type, content: a.body, filename: a.filename, contentDisposition: 'inline' as const })) : undefined,
     headers,
     envelope: { from: envelope.bounceAddress || from, to: mail.to },
     // No pixel, no link rewriting: nothing to disable, the service adds none.
