@@ -4,10 +4,11 @@ Versions follow [semantic versioning](https://semver.org): a database schema cha
 setting that must be changed is called out under **Upgrading**. Images:
 `ghcr.io/feednotice/feednotice`, `-mta`, `-backup`, tagged with the version.
 
-## Unreleased
+## 0.7.0 (2026-12-22)
 
 **Upgrading**: the database schema goes from 8 to 12 at start-up (a few seconds more
-the first time, to index past entries for the search). Set `MAIL_COLOR` to your colour.
+the first time, to index past entries for the search): back up first, since an older version
+cannot open the upgraded database. Set `MAIL_COLOR` to your colour.
 
 - **Emails redesigned**: digests, confirmation and sign-in links share one layout that adapts to
   phones and dark mode, with a button for the main link. Still nothing loaded from a server, no
