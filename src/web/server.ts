@@ -12,6 +12,8 @@ import { decodeBody } from '../feed/fetch.ts';
 import { cleanFeedUrls, confirmRequest, getRequest, importFeeds, loadMany, MAX_LINK_FEEDS, requestMany } from '../many.ts';
 import { inBackground } from '../mail/quota.ts';
 import { buildOpml, OPML_MAX_BYTES, parseOpml } from '../opml.ts';
+import { getFocuses, hasAi, setFocuses } from '../ai/ai.ts';
+import { ask, QUESTION_MAX, questionsLeft } from '../ai/questions.ts';
 import { createApiKey, handleApi, revokeApiKey } from '../api.ts';
 import { QUERY_MAX, searchEntries } from '../search.ts';
 import { deliverWebhooks, enqueue, recentEvents, setWebhook } from '../webhooks.ts';
@@ -30,7 +32,7 @@ import {
   publisherForLoadedFeed, publisherGrowth, publisherStats, removeDomain, requestPublisherLink, setLogo, updateProfile, verifyDomain,
 } from '../publishers.ts';
 import type { SubscriberRow } from '../model.ts';
-import { allowsDaily, describeSchedule } from '../schedule.ts';
+import { allowsDaily, describeSchedule, paidPlan } from '../schedule.ts';
 import { count } from '../stats.ts';
 import { readerHasWatch, setFilters, setPause } from '../watch.ts';
 import { fingerprint, verifyEmailToken, verifyToken } from '../tokens.ts';
@@ -233,6 +235,10 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
         deletePublisher(ctx, publisher.id);
         return send(res, 200, v.messagePage(p, p.m.publisherDeletedTitle, p.m.publisherDeletedText));
       }
+      if (action === 'ai' && config.ai.enabled) {
+        ctx.db.prepare('UPDATE publishers SET ai_optout = ? WHERE id = ?').run(form.get('optout') === '1' ? 1 : 0, publisher.id);
+        result = 'saved';
+      }
       if (action === 'profile') {
         updateProfile(ctx, publisher.id, form.get('name') ?? '', form.get('welcome') ?? '');
         result = 'saved';
@@ -422,6 +428,17 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
     return send(res, 200, v.stopAlertsPage(p, path, method === 'POST' || !subscriber?.alert_words));
   }
 
+  // --- A mistake in a briefing: counted, nothing more ---
+  m = /^\/u\/ai\/([\w.-]+)$/.exec(path);
+  if (m && (method === 'GET' || method === 'POST')) {
+    const id = verifyToken(config.secret, 'report-ai', m[1], now);
+    const form = method === 'POST' ? await readForm(req) : null;
+    const p = v.page(config, brand, locale(form?.get('lang') ?? explicitLang, id ? getSubscriber(ctx, id)?.locale : undefined), here);
+    if (!id) return send(res, 404, v.messagePage(p, p.m.notFoundTitle, p.m.notFoundText));
+    if (method === 'POST' && allow(ctx.db, `ai-report:${id}`, 1, DAY, now)) count(ctx, 'ai.reported');
+    return send(res, 200, v.reportBriefingPage(p, path, method === 'POST'));
+  }
+
   // --- Unsubscribe: GET shows a button, POST unsubscribes (also RFC 8058, without further confirmation) ---
   m = /^\/u\/([\w.-]+)$/.exec(path);
   if (m) {
@@ -477,7 +494,7 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
       return send(res, 200, v.accountLinkSentPage(p));
     }
   }
-  m = /^\/m\/([\w.-]+)\/(feeds\.opml|import|search)$/.exec(path);
+  m = /^\/m\/([\w.-]+)\/(feeds\.opml|import|search|ask)$/.exec(path);
   if (m) {
     const id = verifyToken(config.secret, 'manage', m[1], now);
     const subscriber = id ? getSubscriber(ctx, id) : null;
@@ -489,6 +506,14 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
       const p = v.page(config, brand, locale(explicitLang, subscriber.locale), here);
       const q = (url.searchParams.get('q') ?? '').trim().slice(0, QUERY_MAX);
       return send(res, 200, v.searchPage(p, `/m/${m[1]}`, q, searchEntries(ctx, subscriber.id, q)));
+    }
+    if (method === 'POST' && m[2] === 'ask' && hasAi(ctx, subscriber, 'questions') && subscriber.ai_consent_at !== null) {
+      const form = await readForm(req);
+      const p = v.page(config, brand, locale(form.get('lang'), subscriber.locale));
+      if (!allow(ctx.db, `ask:${subscriber.id}`, 30, HOUR, now)) return send(res, 429, v.messagePage(p, p.m.tooManyTitle, p.m.tooManyText));
+      const question = (form.get('question') ?? '').trim().slice(0, QUESTION_MAX);
+      const answer = await ask(ctx, subscriber, question);
+      return send(res, 200, v.answerPage(p, `/m/${m[1]}`, question, answer, questionsLeft(ctx, subscriber.id)));
     }
     if (method === 'GET' && m[2] === 'feeds.opml') {
       const feeds = listSubscriptions(ctx, subscriber.id).filter((s) => s.status === 'active').map((s) => ({ url: s.feed_url, title: s.feed_title, siteUrl: s.site_url }));
@@ -518,6 +543,12 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
       if (isLocale(explicitLang) && explicitLang !== subscriber.locale) setLocale(ctx, subscriber.id, explicitLang);
       return send(res, 200, v.accountPage(p, path, subscriber.email, listSubscriptions(ctx, subscriber.id), {
         now, watch: readerHasWatch(subscriber, now), planUntil: subscriber.plan_until, result: url.searchParams.get('result'), mailStyle: subscriber.mail_style, alertWords: subscriber.alert_words, search: allowsDaily(config, subscriber, now),
+        plan: paidPlan(subscriber, now),
+        // Shown past the plan too while something of theirs is kept: they must be able to erase it.
+        ai: hasAi(ctx, subscriber) || subscriber.ai_consent_at !== null ? {
+          focuses: getFocuses(ctx, subscriber.id), agreed: subscriber.ai_consent_at !== null,
+          questionsLeft: hasAi(ctx, subscriber, 'questions') ? questionsLeft(ctx, subscriber.id) : null,
+        } : null,
         digest: accountDigest(ctx, p.locale, subscriber, now),
       }));
     }
@@ -543,6 +574,11 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
       }
       if (action === 'alerts' && readerHasWatch(subscriber, now)) {
         setAlertWords(ctx, subscriber.id, form.get('words') ?? '');
+        result = 'saved';
+      }
+      // Withdrawing is possible whatever the plan has become.
+      if (action === 'focuses' && (hasAi(ctx, subscriber) || form.get('agree') !== '1')) {
+        setFocuses(ctx, subscriber.id, form.getAll('focus'), form.get('agree') === '1');
         result = 'saved';
       }
       if (action === 'style') {

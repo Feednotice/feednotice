@@ -83,6 +83,8 @@ export interface Config {
   digestMaxBytes: number;
   /** Subscribers a publisher plan sponsors (daily digests for their readers); 0 = no ceiling. */
   sponsorCeiling: Record<'pro' | 'business', number>;
+  /** Optional AI briefings and questions (src/ai/). */
+  ai: AiConfig;
   /** Where readers can get a paid plan; shown in digests and on the account page (empty = none). */
   upgradeUrl: string;
   /** Shared secret for /hooks/* (bounces from the MTA container, provider webhooks). */
@@ -102,6 +104,21 @@ export interface Config {
   runScheduler: boolean;
 }
 
+export interface AiConfig {
+  /** AI_ENABLED=1, with a key: nothing is ever sent otherwise. */
+  enabled: boolean;
+  key: string;
+  summaryModel: string;
+  briefingModel: string;
+  questionModel: string;
+  maxFocuses: number;
+  questionsPerMonth: number;
+  /** How far back questions look. */
+  historyDays: number;
+  /** Tokens (in and out) per day, all readers together; 0 = no ceiling. */
+  dailyTokens: number;
+}
+
 /** This version of the software (package.json). */
 export const VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 
@@ -119,6 +136,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const mailDomain = mailFrom.split('@')[1] ?? '';
   const mailColor = (env.MAIL_COLOR || '#3d5570').toLowerCase();
   if (!/^#[0-9a-f]{6}$/.test(mailColor)) throw new Error('MAIL_COLOR must be a colour like #1e5f74.');
+  if (env.AI_ENABLED === '1' && !env.ANTHROPIC_API_KEY) throw new Error('AI_ENABLED=1 needs ANTHROPIC_API_KEY.');
   const locales = parseLocales(env.LOCALES);
   // Global: every page and email reads it, and it never changes while the service runs.
   offerLocales(locales);
@@ -173,6 +191,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     digestMaxPerFeed: Math.max(1, int(env.DIGEST_MAX_PER_FEED, 10)),
     digestMaxBytes: Math.max(10_000, int(env.DIGEST_MAX_BYTES, 80_000)),
     sponsorCeiling: { pro: int(env.SPONSOR_CEILING_PRO, 10_000), business: int(env.SPONSOR_CEILING_BUSINESS, 0) },
+    ai: {
+      enabled: env.AI_ENABLED === '1',
+      key: env.ANTHROPIC_API_KEY ?? '',
+      summaryModel: env.AI_MODEL_SUMMARIES || 'claude-haiku-5-5',
+      briefingModel: env.AI_MODEL_BRIEFINGS || 'claude-haiku-5-5',
+      questionModel: env.AI_MODEL_QUESTIONS || 'claude-sonnet-5-5',
+      maxFocuses: Math.max(1, int(env.AI_MAX_FOCUSES, 3)),
+      questionsPerMonth: int(env.AI_QUESTIONS_PER_MONTH, 50),
+      historyDays: int(env.AI_HISTORY_DAYS, 90),
+      dailyTokens: int(env.AI_DAILY_TOKENS, 5_000_000),
+    },
     upgradeUrl: env.UPGRADE_URL ?? '',
     webhookSecret: env.WEBHOOK_SECRET ?? '',
     opsEmail: env.OPS_EMAIL ?? '',

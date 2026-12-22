@@ -193,6 +193,11 @@ export function heading(text: string, style: MailStyle): string {
   return `<h1 class="ink" style="margin:0 0 4px;font:bold ${style === 'large' ? 30 : style === 'compact' ? 21 : 25}px/1.25 ${SERIF};color:${INK}">${esc(text)}</h1>`;
 }
 
+export function subheading(text: string, level: 2 | 3, style: MailStyle): string {
+  const s = sizes(style);
+  return `<h${level} class="ink" style="margin:${level === 2 ? 0 : 12}px 0 2px;font:bold ${level === 2 ? s.title + 1 : s.body}px/1.35 ${SERIF};color:${INK}">${esc(text)}</h${level}>`;
+}
+
 export function soft(html: string, style: MailStyle, margin = '0 0 8px'): string {
   return `<p class="soft" style="margin:${margin};font:${sizes(style).small}px/1.5 ${SANS};color:${SOFT}">${html}</p>`;
 }

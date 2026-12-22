@@ -4,6 +4,7 @@
 // sending. If the process dies in between, the entry is lost for that subscriber rather than
 // sent twice: the "at most once" choice.
 
+import { takeBriefing } from './ai/briefing.ts';
 import type { Ctx } from './context.ts';
 import { stmt, transaction } from './db.ts';
 import { MailError, type OutgoingMail } from './mail/mailer.ts';
@@ -19,7 +20,7 @@ import { markHeld, screen } from './watch.ts';
 
 const MAX_ATTEMPTS = 5;
 /** An entry older than this is no longer sent (long suspension, prolonged outage)… */
-const HORIZON = 14 * DAY;
+export const DAILY_HORIZON = 14 * DAY;
 /** …except in a monthly digest, which covers a whole month. */
 const MONTHLY_HORIZON = 35 * DAY;
 const RETRY_DELAY = 15 * 60_000;
@@ -39,7 +40,7 @@ export interface Owed {
   entry_id: number;
 }
 
-function owedEntries(ctx: Ctx, subscriptionId: number, horizon: number): Owed[] {
+export function owedEntries(ctx: Ctx, subscriptionId: number, horizon: number): Owed[] {
   const now = ctx.now();
   return stmt(ctx.db, `
     SELECT s.id AS subscription_id, s.subscriber_id, s.feed_id, e.id AS entry_id
@@ -139,7 +140,7 @@ export async function sendDigests(ctx: Ctx): Promise<SendReport> {
     }
     if (next === Infinity) next = now + DAY;
     if (due.length) {
-      const owed = due.flatMap((d) => owedEntries(ctx, d.id, d.cadence === 'monthly' ? MONTHLY_HORIZON : HORIZON));
+      const owed = due.flatMap((d) => owedEntries(ctx, d.id, d.cadence === 'monthly' ? MONTHLY_HORIZON : DAILY_HORIZON));
       // Readers' filters and pauses (watch plan): what they hold back is recorded, never sent.
       const { send: rows, held } = screen(ctx, owed);
       markHeld(ctx, held);
@@ -152,9 +153,10 @@ export async function sendDigests(ctx: Ctx): Promise<SendReport> {
         const kind = LONGEST.find((c) => due.some((d) => d.cadence === c)) as Cadence;
         ok = await deliver(ctx, u, rows, lookOf, (sections) => {
           const extra = notice(ctx, u, now);
+          const briefing = takeBriefing(ctx, u, rows);
           return sections.length === 1
-            ? renderDigestMail(config, u.locale, sections[0].feed, sections[0].entries, u.email, sections[0].subscriptionId, kind, extra, { style: u.mail_style, branding: sections[0].branding })
-            : renderMergedDigestMail(config, u.locale, sections, u.email, u.id, kind, extra, u.mail_style);
+            ? renderDigestMail(config, u.locale, sections[0].feed, sections[0].entries, u.email, sections[0].subscriptionId, kind, extra, { style: u.mail_style, branding: sections[0].branding, briefing })
+            : renderMergedDigestMail(config, u.locale, sections, u.email, u.id, kind, extra, u.mail_style, briefing);
         });
         report.mails += ok ? 1 : 0;
         report.entries += ok ? rows.length : 0;

@@ -17,6 +17,7 @@ HTTPS proxy, all in Docker.
 - [Privacy](docs/privacy.md): what is stored, for how long; a starting point for your GDPR register
 - [For publishers](docs/for-publishers.md): the link to add next to a feed, WebSub, the publisher space
 - [Publisher API and webhooks](docs/api.md): for publishers on the business plan
+- [AI briefings and questions](docs/ai.md): optional, off by default
 - [WordPress plugin](integrations/wordpress/README.md): the link or button after posts, in a widget, as a shortcode
 - [Name and logo](TRADEMARKS.md): run the code under your own name
 - [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
@@ -57,6 +58,8 @@ HTTPS proxy, all in Docker.
 - **Polite reading**: one read per feed whatever the number of subscribers, conditional
   requests, backoff, WebSub when the feed has a hub, and a `/robot` page for publishers.
 - **Deliverability**: DKIM signing, bounce handling through the bundled MTA, warm-up caps.
+- **AI briefings and questions**, if the operator turns them on and the reader agrees: what is new
+  on the topics a reader chose, every point linked to its source ([docs/ai.md](docs/ai.md)).
 - **Search** in the titles and summaries of the feeds one follows, with daily digests.
 - **Keyword alerts, filters and pauses** (a paid plan for readers, set by the operator): only the entries with
   given words, never those with others; a feed paused for a week or until resumed.
@@ -118,7 +121,7 @@ in the email dropped into `data/outbox/`. Add `&lang=fr` for French.
 | `node src/cli.ts doctor` | checks settings, DNS (A, PTR, MX, SPF, DKIM, DMARC), port 25, HTTPS, Spamhaus |
 | `node src/cli.ts block feed\|domain\|address <value> [reason]` | stops carrying a feed or a whole domain (subscribers told, subscriptions ended), or never writes to an address again; `unblock …` undoes, `blocks` lists |
 | `node src/cli.ts publisher plan <email\|domain> free\|pro\|business [until YYYY-MM-DD]` | gives a publisher a paid plan (logo, look in emails, welcome in the confirmation email, week by week), with an optional end date; `publishers` lists who has what |
-| `node src/cli.ts reader plan <email> free\|daily\|watch [until YYYY-MM-DD]` | gives a reader a paid plan: daily digests (`daily`), plus keyword filters and pauses per feed (`watch`), with an optional end date |
+| `node src/cli.ts reader plan <email> free\|daily\|watch\|focus\|questions [until YYYY-MM-DD]` | gives a reader a paid plan: daily digests (`daily`), plus alerts, keyword filters and pauses per feed (`watch`), plus AI briefings (`focus`) and questions (`questions`), with an optional end date |
 | `node src/cli.ts feed sponsor <feed url> on\|off` | every reader of the feed gets it daily (the operator's own sites, say); `feeds sponsored` lists them |
 | `node src/cli.ts stats [days]` | counters per day (default 14): sent, bounces, complaints, subscriptions; current state |
 
@@ -154,6 +157,7 @@ lists them with example values.
 | `PAGES_PATH` | none | folder with your own pages and news ([docs/pages.md](docs/pages.md)) |
 | `POLL_INTERVAL_MINUTES` | `30` | bounded to 15–60 |
 | `PENDING_TTL_DAYS`, `SUSPENDED_TTL_DAYS` | `7`, `90` | erasure of unconfirmed requests and suspended addresses |
+| `AI_ENABLED`, `ANTHROPIC_API_KEY`, `AI_*` | `0`, — | optional AI briefings and questions ([docs/ai.md](docs/ai.md)) |
 | `DIGEST_HOUR`, `DIGEST_WEEKDAY`, `TIME_ZONE` | `7`, `1` (Monday), `Europe/Paris` | default digest schedule; subscribers can choose their own |
 | `FREE_CADENCE` | `weekly` | what a reader without a paid plan gets when they ask for daily digests, after the trial: `weekly`, `monthly`, or `daily` (daily for everyone) |
 | `TRIAL_DAYS` | `30` | new readers get daily digests for this long (`0`: no trial) |
@@ -181,6 +185,7 @@ src/
   schedule.ts        who gets their digest how often: plans, trial, sponsored feeds, slots
   watch.ts           readers' watch plan: keyword filters and pauses
   alerts.ts          watch plan: entries with the reader's words, sent at once
+  ai/                optional briefings and questions (docs/ai.md)
   search.ts          full-text search in a reader's feeds (SQLite FTS5)
   api.ts, webhooks.ts  what publishers on the business plan can automate (docs/api.md)
   many.ts, opml.ts   several feeds in one request; OPML import and export

@@ -63,6 +63,13 @@ const byEmail = `https://service.example/s?feed=${encodeURIComponent(feed)}`;
 
 The service's `/robot` page says what it reads, how often and whom to contact.
 
+## AI briefings
+
+If the service offers them ([ai.md](ai.md)), some readers get a short briefing written by an AI
+from the feeds they follow; every point links to the entry it comes from. To keep your feeds out
+of it: tick the box in the publisher space, or have your server send the header
+`tdm-reservation: 1` with the feed.
+
 ## WebSub: updates within a minute
 
 By default the service reads a feed every 15 to 60 minutes. If your feed announces a WebSub hub,

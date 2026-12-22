@@ -10,8 +10,9 @@
 //   node src/cli.ts block feed|domain|address <value> [reason]   and unblock …, blocks (list)
 //   node src/cli.ts publisher plan <email|domain> free|pro|business [until YYYY-MM-DD]
 //   node src/cli.ts publishers           publishers with a verified domain or a paid plan
-//   node src/cli.ts reader plan <email> free|daily|watch [until YYYY-MM-DD]   readers' paid plan
+//   node src/cli.ts reader plan <email> free|daily|watch|focus|questions [until YYYY-MM-DD]   readers' paid plan
 //   node src/cli.ts feed sponsor <feed url> on|off   daily digests for all its readers (sponsored)
+//   node src/cli.ts feed ai <feed url> on|off        may its entries be sent to the AI provider (on by default)
 //   node src/cli.ts feeds sponsored                  the sponsored feeds
 //
 // Configuration comes from environment variables (the .env file, loaded by Docker Compose).
@@ -61,6 +62,8 @@ async function main(): Promise<void> {
     now: Date.now,
     log: (m) => console.log(`${new Date().toISOString()} ${m}`),
   };
+
+  if (config.ai.enabled) ctx.ai = await (await import('./ai/provider.ts')).createAnthropic(config.ai);
 
   switch (command) {
     case 'poll':
@@ -128,7 +131,7 @@ async function main(): Promise<void> {
       const [sub, who, plan, until] = process.argv.slice(3);
       const end = until ? Date.parse(`${until}T23:59:59Z`) : null;
       if (sub !== 'plan' || !who || !(READER_PLANS as readonly string[]).includes(plan ?? '') || (until && !/^\d{4}-\d{2}-\d{2}$/.test(until)) || Number.isNaN(end)) {
-        console.error('Usage: reader plan <email> free|daily|watch [until YYYY-MM-DD]');
+        console.error('Usage: reader plan <email> free|daily|watch|focus|questions [until YYYY-MM-DD]');
         process.exitCode = 2;
         break;
       }
@@ -144,8 +147,8 @@ async function main(): Promise<void> {
     }
     case 'feed': {
       const [sub, url, state] = process.argv.slice(3);
-      if (sub !== 'sponsor' || !url || !['on', 'off'].includes(state ?? '')) {
-        console.error('Usage: feed sponsor <feed url> on|off');
+      if (!['sponsor', 'ai'].includes(sub ?? '') || !url || !['on', 'off'].includes(state ?? '')) {
+        console.error('Usage: feed sponsor|ai <feed url> on|off');
         process.exitCode = 2;
         break;
       }
@@ -153,6 +156,11 @@ async function main(): Promise<void> {
       if (!feed) {
         console.error('No feed with this address (it must be followed by someone; use the address shown in "stats").');
         process.exitCode = 1;
+        break;
+      }
+      if (sub === 'ai') {
+        ctx.db.prepare('UPDATE feeds SET ai_excluded = ? WHERE id = ?').run(state === 'on' ? 0 : 1, feed.id);
+        console.log(`feed ${feed.id}: ${state === 'on' ? 'may be sent to the AI provider' : 'never sent to the AI provider'}`);
         break;
       }
       ctx.db.prepare('UPDATE feeds SET sponsored = ? WHERE id = ?').run(state === 'on' ? 1 : 0, feed.id);

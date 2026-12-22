@@ -31,6 +31,10 @@ export interface FeedRow {
   sponsored: number;
   /** Host that served the feed at its last full reading, redirects followed. */
   served_host: string | null;
+  /** The operator keeps this feed away from the AI provider. */
+  ai_excluded: number;
+  /** Its server sends "tdm-reservation: 1" (text and data mining rights reserved). */
+  tdm_reserved: number;
 }
 
 export interface EntryRow {
@@ -71,8 +75,8 @@ export interface SubscriberRow {
   locale: Locale;
   created_at: number;
   status: 'active' | 'suspended';
-  /** Readers' plans: daily digests (daily), daily digests with filters and pauses (watch). */
-  plan: 'free' | 'daily' | 'watch';
+  /** Readers' plans: daily digests (daily); alerts, filters and pauses too (watch); AI briefings too (focus); questions too (questions). */
+  plan: 'free' | 'daily' | 'watch' | 'focus' | 'questions';
   /** End of the plan (ms); null: no end. */
   plan_until: number | null;
   /** The reader's choice; their plan may give them less often (src/schedule.ts). */
@@ -84,6 +88,8 @@ export interface SubscriberRow {
   alert_words: string;
   /** How their emails look (src/mail/design.ts). */
   mail_style: MailStyle;
+  /** When they agreed to their focuses and questions being sent to the AI provider (src/ai/). */
+  ai_consent_at: number | null;
   /** Not before this time is anything due for this reader: a hint, never a promise. */
   next_digest_at: number;
 }
