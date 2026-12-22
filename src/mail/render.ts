@@ -190,9 +190,12 @@ export function stopDigestUrl(config: Config, subscriberId: number): string {
 /** Links that should not draw the eye. */
 const SOFT_LINK = '#5b5b57';
 
+/** One feed's part of an email. */
+export interface MailSection { subscriptionId: number; feed: FeedRow; entries: EntryRow[]; branding?: MailBranding | null }
+
 /** One digest gathering several feeds: a section per feed, each with its own unsubscribe link. */
 export function renderMergedDigestMail(
-  config: Config, locale: Locale, sections: { subscriptionId: number; feed: FeedRow; entries: EntryRow[]; branding?: MailBranding | null }[],
+  config: Config, locale: Locale, sections: MailSection[],
   to: string, subscriberId: number, kind: Cadence, extra: DigestNotice | null = null, style: MailStyle = 'classic',
 ): OutgoingMail {
   const msg = messages(locale);
@@ -261,6 +264,74 @@ export function renderCeilingMail(config: Config, locale: Locale, to: string, p:
     to,
     fromName: config.serviceName,
     ...asLetter(config, locale, 'classic', m.ceilingSubject(config.serviceName), m.ceilingBody({ ...p, service: config.serviceName, contact: config.contactEmail })),
+    headers: { 'Auto-Submitted': 'auto-generated' },
+  };
+}
+
+/** New entries with a word the reader watches for (src/alerts.ts). */
+export function renderAlertMail(config: Config, locale: Locale, sections: MailSection[], to: string, subscriberId: number, words: string[], style: MailStyle = 'classic'): OutgoingMail {
+  const msg = messages(locale);
+  const m = msg.join;
+  const stop = `${config.baseUrl}/u/alerts/${signToken(config.secret, 'stop-alerts', subscriberId)}`;
+  const manage = `${config.baseUrl}/account?lang=${locale}`;
+  const blocks = digestSections(config, locale, sections, 600, style);
+  const list = words.join(', ');
+  const heading = m.alertHeading(truncate(list, 60));
+  const text = [
+    heading,
+    '',
+    ...blocks.flatMap((b) => [
+      `== ${b.feed.title} ==`,
+      '',
+      ...b.items.flatMap((i) => [`* ${i.e.title}`, ...(i.date ? [`  ${i.date}`] : []), ...(i.summary ? [indent(i.summary)] : []), `  ${i.link}`, '']),
+      ...moreLine(config, locale, b).text,
+    ]),
+    '-- ',
+    m.alertWhy,
+    `${msg.label(m.alertStop)} ${stop}`,
+    `${msg.label(msg.mail.footerManage)} ${manage}`,
+    msg.mail.footerNoTracking(config.serviceName),
+  ].join('\n');
+  return {
+    to,
+    fromName: config.serviceName,
+    subject: m.alertSubject(truncate(list, 40), truncate(headerText(blocks[0].items[0].e.title), 90)),
+    text,
+    ...dressed(style, () => {
+      const images = new Images();
+      const body = `${title(heading, style)}
+${blocks.map((b) => `${sectionHeader(b.feed.title, style, config.mailColor, b.source.branding ?? null, images)}
+${itemsHtml(config, b, style, b.source.branding ?? null, 3)}
+${moreLine(config, locale, b).html}`).join('\n')}`;
+      const foot = `${esc(m.alertWhy)}<br>
+${link(stop, m.alertStop, config.mailColor)} · ${link(manage, msg.mail.footerManage, config.mailColor)}<br>
+${esc(msg.mail.footerNoTracking(config.serviceName))}`;
+      return { html: mailPage(pageOptions(config, locale, style, preheaderOf(blocks)), body, foot), attachments: images.attachments };
+    }),
+    headers: {
+      'List-Unsubscribe': `<${stop}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      'List-Id': `<alerts.${new URL(config.baseUrl).hostname}>`,
+    },
+  };
+}
+
+/** One confirmation for several feeds (src/many.ts). */
+export function renderManyConfirmationMail(
+  config: Config, locale: Locale, feeds: FeedRow[], failed: string[], to: string, confirmUrl: string, schedule: string, style: MailStyle = 'classic',
+): OutgoingMail {
+  const msg = messages(locale);
+  const m = msg.join;
+  const line = (s: string) => `  ${truncate(headerText(s), 150)}`;
+  const text = m.confirmBody({
+    feeds: feeds.map((f) => line(`${f.title} (${hostOf(f.url)})`)).join('\n'),
+    failed: failed.map((u) => line(u)).join('\n'),
+    cadence: schedule, link: confirmUrl, days: config.pendingTtlDays, service: config.serviceName, baseUrl: config.baseUrl, contact: config.contactEmail,
+  });
+  return {
+    to,
+    fromName: config.serviceName,
+    ...asLetter(config, locale, style, m.confirmSubject(feeds.length), text, { url: confirmUrl, label: msg.confirmButton }),
     headers: { 'Auto-Submitted': 'auto-generated' },
   };
 }

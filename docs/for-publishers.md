@@ -11,16 +11,35 @@ Next to your feed link, add a plain link to the service with your feed's address
 <a href="https://service.example/s?feed=https%3A%2F%2Fexample.org%2Ffeed.xml">Get updates by email</a>
 ```
 
-- No script, no form, no data passes through your site: it can stay static.
+- No script, no data passes through your site: it can stay static.
 - Encode the feed address (`encodeURIComponent` in JavaScript, `urlencode` in PHP).
 - Add `&lang=fr` for a French page; otherwise the reader's browser decides.
 - The link can also carry your website's address instead of the feed's: the service finds the
   feeds your page announces (`<link rel="alternate" type="application/atom+xml">`) and offers a
   choice when there are several.
 
+- Several feeds in one link: repeat the parameter (`/s?feed=…&feed=…`, 20 at most). The reader
+  ticks what they want and confirms once: handy for a town and its departments, or a network of
+  sites.
+
 Or let the service prepare it: `https://service.example/publishers?feed=<your feed>` gives the
 link and a button in your colour and your readers' language, ready to paste. The button is a
 plain link with an inline style and an inline icon: no script, nothing loaded from elsewhere.
+
+The same page prepares a **form**, for readers to type their address without leaving your site:
+
+```html
+<form action="https://service.example/s" method="post">
+<input type="hidden" name="feed" value="https://example.org/feed.xml">
+<label>Your email address <input type="email" name="email" autocomplete="email" required></label>
+<button type="submit">Get updates by email</button>
+<a href="https://service.example/privacy">What we do with your address</a>
+</form>
+```
+
+The address goes straight from the reader's browser to the service: your site never sees it, and
+the reader still confirms by email. The form has no style, so it takes your page's. If your site
+sends a content security policy, allow the service in `form-action`.
 
 In a template, for example with Astro:
 

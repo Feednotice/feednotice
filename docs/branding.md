@@ -17,6 +17,7 @@ Every file is optional. The pages link only to the files present.
 | `favicon.svg` | browser tab icon; it may switch colours itself with `@media (prefers-color-scheme: dark)` |
 | `favicon.ico` | browser tab icon for older browsers and tools (16, 32 and 48 px inside) |
 | `apple-touch-icon.png` | 180 × 180 px, home screen icon on phones; keep a margin, the corners are rounded |
+| `icon-192.png`, `icon-512.png` | app icons, when a reader installs the site on Android to have it in the Share menu; without them it cannot be installed |
 | `brand.css` | added after the site's stylesheet: your colours |
 
 The files are read once at start-up: restart the app after changing them

@@ -37,6 +37,23 @@ export type SubscribeOutcome =
   | { kind: 'feed-error'; code: FeedErrorCode }
   | { kind: 'rate-limited' };
 
+/** May a confirmation email go to this address now? If not, the visitor is told nothing. */
+export function confirmationAllowed(ctx: Ctx, email: string): boolean {
+  const { config, db } = ctx;
+  const now = ctx.now();
+  const emailHash = fingerprint(config.secret, email);
+  // At most three confirmation emails per day and address: the service cannot be used to harass someone.
+  if (!allow(db, `sub-mail:${emailHash}`, 3, DAY, now)) return false;
+  if (db.prepare('SELECT 1 FROM suppressions WHERE email_hash = ?').get(emailHash)) return false;
+  // A ceiling for everyone together: requests spread over many addresses cannot turn the
+  // service into a spam cannon. The operator sees it in the log.
+  if (config.confirmMaxPerHour > 0 && !allow(db, 'confirm-all', config.confirmMaxPerHour, HOUR, now)) {
+    ctx.log('confirmation ceiling reached (CONFIRM_MAX_PER_HOUR): requests are answered but not sent');
+    return false;
+  }
+  return true;
+}
+
 /**
  * Subscription request. The answer is the same whether the address is new, already
  * subscribed or blocked: the page must not reveal who follows what.
@@ -57,16 +74,7 @@ export async function requestSubscription(
   const loaded = await loadFeedCached(ctx, feedUrl);
   if (!loaded.ok) return { kind: 'feed-error', code: loaded.code };
 
-  const emailHash = fingerprint(config.secret, email);
-  // At most three confirmation emails per day and address: the service cannot be used to harass someone.
-  if (!allow(db, `sub-mail:${emailHash}`, 3, DAY, now)) return { kind: 'sent' };
-  if (db.prepare('SELECT 1 FROM suppressions WHERE email_hash = ?').get(emailHash)) return { kind: 'sent' };
-  // A ceiling for everyone together: requests spread over many addresses cannot turn the
-  // service into a spam cannon. Same answer; the operator sees it in the log.
-  if (config.confirmMaxPerHour > 0 && !allow(db, 'confirm-all', config.confirmMaxPerHour, HOUR, now)) {
-    ctx.log('confirmation ceiling reached (CONFIRM_MAX_PER_HOUR): requests are answered but not sent');
-    return { kind: 'sent' };
-  }
+  if (!confirmationAllowed(ctx, email)) return { kind: 'sent' };
 
   const feed = upsertFeed(ctx, loaded);
   const created = transaction(db, () => {

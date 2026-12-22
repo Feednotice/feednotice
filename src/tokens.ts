@@ -1,5 +1,7 @@
 // Signed links: nothing to store, nothing to guess.
 //   confirmation  c/<subscription>.<expiry>.<signature>
+//   several feeds c/all/<request>.<expiry>.<signature>
+//   alerts stop   u/alerts/<subscriber>.<signature>
 //   unsubscribe   u/<subscription>.<signature>      (no expiry: it must work years later)
 //   account       m/<subscriber>.<expiry>.<signature>
 //   WebSub        websub/<feed>.<signature>       (no expiry: the hub calls it for as long as the lease runs)
@@ -11,9 +13,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 // 'stop-daily' and 'stop-weekly': the links of digests sent before schema 8, still honoured.
-export type Purpose = 'confirm' | 'unsubscribe' | 'manage' | 'websub' | 'stop-digest' | 'stop-daily' | 'stop-weekly';
+export type Purpose = 'confirm' | 'confirm-many' | 'unsubscribe' | 'manage' | 'websub' | 'stop-digest' | 'stop-alerts' | 'stop-daily' | 'stop-weekly';
 
-const WITHOUT_EXPIRY: Purpose[] = ['unsubscribe', 'websub', 'stop-digest', 'stop-daily', 'stop-weekly'];
+const WITHOUT_EXPIRY: Purpose[] = ['unsubscribe', 'websub', 'stop-digest', 'stop-alerts', 'stop-daily', 'stop-weekly'];
 
 function mac(secret: string, purpose: Purpose, payload: string): string {
   return createHmac('sha256', secret).update(`${purpose}|${payload}`).digest('base64url').slice(0, 27);

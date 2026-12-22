@@ -22,6 +22,8 @@ export const BRAND_FILES = [
   { name: 'mark-dark.svg', path: '/brand/mark-dark.svg', type: 'image/svg+xml' },
   { name: 'favicon.svg', path: '/favicon.svg', type: 'image/svg+xml' },
   { name: 'favicon.ico', path: '/favicon.ico', type: 'image/x-icon' },
+  { name: 'icon-192.png', path: '/brand/icon-192.png', type: 'image/png' },
+  { name: 'icon-512.png', path: '/brand/icon-512.png', type: 'image/png' },
   { name: 'apple-touch-icon.png', path: '/apple-touch-icon.png', type: 'image/png' },
 ] as const;
 

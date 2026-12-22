@@ -91,11 +91,19 @@ check('button on dark blue: white text', false !== strpos(feednotice_subscribe_h
 set_options(array('service_url' => 'https://service.example', 'auto_insert' => 1));
 check('auto insert off the post page: unchanged', '<p>x</p>' === feednotice_subscribe_after_post('<p>x</p>'));
 $GLOBALS['t']['singular'] = true;
-check('auto insert on a post', false !== strpos(feednotice_subscribe_after_post('<p>x</p>'), '<p class="feednotice-subscribe-after"><a class="feednotice-subscribe"'));
+check('auto insert on a post', false !== strpos(feednotice_subscribe_after_post('<p>x</p>'), '<div class="feednotice-subscribe-after"><a class="feednotice-subscribe"'));
 set_options(array('service_url' => 'https://service.example', 'auto_insert' => 0));
 check('auto insert switched off', '<p>x</p>' === feednotice_subscribe_after_post('<p>x</p>'));
 
+// Form: posts to the service, in the site's language, everything escaped.
+set_options(array('service_url' => 'https://service.example/', 'style' => 'form'));
+$h = feednotice_subscribe_html(array('text' => '<i>Go</i>'));
+check('form posts to the service', false !== strpos($h, 'action="https://service.example/s" method="post"'));
+check('form carries the feed and the language', false !== strpos($h, 'name="feed" value="https://blog.example/feed/"') && false !== strpos($h, 'name="lang" value="en"'));
+check('form text escaped', false !== strpos($h, '>&lt;i&gt;Go&lt;/i&gt;</button>'));
+
 // Settings sanitising.
+check('sanitize: form kept', 'form' === feednotice_subscribe_sanitize(array('style' => 'form'))['style']);
 $s = feednotice_subscribe_sanitize(array('service_url' => ' https://svc.example/ ', 'feed' => 'evil', 'style' => 'x', 'color' => 'nope', 'lang' => 'DE', 'auto_insert' => 'on', 'text' => '<script>x</script>Hi'));
 check('sanitize: service trimmed', 'https://svc.example' === $s['service_url']);
 check('sanitize: unknown feed → posts', 'posts' === $s['feed']);

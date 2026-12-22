@@ -61,6 +61,8 @@ export interface SubscriptionRow {
   exclude_words: string;
   paused_from: number | null;
   paused_until: number | null;
+  /** The request for several feeds it came with (src/many.ts). */
+  request_id: number | null;
 }
 
 export interface SubscriberRow {
@@ -78,6 +80,8 @@ export interface SubscriberRow {
   /** Digest hour (0–23) and weekly day (1 = Monday … 7); NULL = service defaults. */
   digest_hour: number | null;
   digest_weekday: number | null;
+  /** Watch plan: an entry with one of these words is sent at once (src/alerts.ts). */
+  alert_words: string;
   /** How their emails look (src/mail/design.ts). */
   mail_style: MailStyle;
   /** Not before this time is anything due for this reader: a hint, never a promise. */

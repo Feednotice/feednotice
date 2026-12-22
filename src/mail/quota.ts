@@ -40,8 +40,15 @@ const inFlight = new Set<Promise<void>>();
  * sending would tell. A failure is logged; the visitor can simply ask again.
  */
 export function sendInBackground(ctx: Ctx, mail: OutgoingMail, after?: () => void): void {
-  const p = sendCounted(ctx, mail)
-    .then(() => after?.())
+  inBackground(ctx, async () => {
+    await sendCounted(ctx, mail);
+    after?.();
+  });
+}
+
+/** Work the visitor does not wait for. A failure is logged. */
+export function inBackground(ctx: Ctx, work: () => Promise<void>): void {
+  const p = work()
     .catch((e: Error) => ctx.log(`background send failed: ${e.message}`))
     .finally(() => inFlight.delete(p));
   inFlight.add(p);

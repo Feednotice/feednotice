@@ -7,13 +7,18 @@ import net from 'node:net';
 import type { Ctx } from '../context.ts';
 import { loadFeedCached, normalizeFeedUrl } from '../feeds.ts';
 import { isLocale, LOCALES, negotiate, type Locale } from '../i18n/index.ts';
+import { setAlertWords } from '../alerts.ts';
+import { decodeBody } from '../feed/fetch.ts';
+import { cleanFeedUrls, confirmRequest, getRequest, importFeeds, loadMany, MAX_LINK_FEEDS, requestMany } from '../many.ts';
+import { inBackground } from '../mail/quota.ts';
+import { buildOpml, OPML_MAX_BYTES, parseOpml } from '../opml.ts';
 import { isMailStyle } from '../mail/design.ts';
 import { parseBounce } from '../mail/bounce.ts';
 import { recipientTagger } from '../mail/mailer.ts';
 import { unsubscribeUrl } from '../mail/render.ts';
-import { allow, HOUR } from '../ratelimit.ts';
+import { allow, DAY, HOUR } from '../ratelimit.ts';
 import {
-  confirmSubscription, deleteSubscriber, digestFeeds, getSubscriber, getSubscription, handleMailEvent, isCadence,
+  confirmSubscription, deleteSubscriber, digestFeeds, getSubscriber, getSubscription, handleMailEvent, isCadence, MAX_SUBSCRIPTIONS_PER_ADDRESS, normalizeEmail,
   listSubscriptions, requestManageLink, requestSubscription, setLocale, setMailStyle, setSchedule,
   stopDigests, unsubscribe, type MailEventType,
 } from '../subscriptions.ts';
@@ -36,7 +41,7 @@ type Req = http.IncomingMessage;
 type Res = http.ServerResponse;
 
 const SECURITY_HEADERS: Record<string, string> = {
-  'Content-Security-Policy': "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; style-src 'self'; img-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   // URLs carry tokens: they must never leak to another site.
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
@@ -54,6 +59,10 @@ function redirect(res: Res, location: string): void {
 }
 
 async function readBody(req: Req, limit: number): Promise<string> {
+  return (await readBuffer(req, limit)).toString('utf8');
+}
+
+async function readBuffer(req: Req, limit: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
@@ -61,11 +70,27 @@ async function readBody(req: Req, limit: number): Promise<string> {
     if (size > limit) throw Object.assign(new Error('Request body too large'), { status: 413 });
     chunks.push(chunk as Buffer);
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
 }
 
 async function readForm(req: Req): Promise<URLSearchParams> {
   return new URLSearchParams(await readBody(req, 16 * 1024));
+}
+
+/** A form with a file (OPML): its fields, and the file's text. */
+async function readUpload(req: Req): Promise<{ form: URLSearchParams; file: string }> {
+  const body = await readBuffer(req, OPML_MAX_BYTES + 16 * 1024);
+  const type = req.headers['content-type'] ?? '';
+  const bad = () => Object.assign(new Error('Unreadable form.'), { status: 400 });
+  if (!/^multipart\/form-data;/i.test(type)) throw bad();
+  const data = await new Response(new Uint8Array(body), { headers: { 'content-type': type } }).formData().catch(() => { throw bad(); });
+  const form = new URLSearchParams();
+  let file = '';
+  for (const [name, value] of data) {
+    if (typeof value === 'string') form.append(name, value);
+    else if (name === 'opml') file = decodeBody(Buffer.from(await value.arrayBuffer()), '');
+  }
+  return { form, file };
 }
 
 /**
@@ -149,21 +174,20 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
     return send(res, 200, mail.body, mail.type, PREVIEW_HEADERS);
   }
   if (method === 'GET' && path === '/publishers') {
-    const raw = url.searchParams.get('feed');
-    const feed = raw ? normalizeFeedUrl(raw) : null;
+    const feeds = cleanFeedUrls([...url.searchParams.getAll('feed'), ...(url.searchParams.get('more') ?? '').split(/\s+/)].filter(Boolean), MAX_LINK_FEEDS);
     const readers = url.searchParams.get('readers');
     const color = /^#[0-9a-f]{6}$/i.test(url.searchParams.get('color') ?? '') ? (url.searchParams.get('color') as string).toLowerCase() : v.DEFAULT_BUTTON_COLOR;
-    const html = v.publishersPage(v.page(config, brand, locale(), here), feed, undefined, { readers: isLocale(readers) ? readers : null, color });
+    const html = v.publishersPage(v.page(config, brand, locale(), here), feeds, undefined, { readers: isLocale(readers) ? readers : null, color });
     // The preview shows the button exactly as the publisher will paste it: its one inline style is allowed by hash.
     const styleHash = createHash('sha256').update(v.buttonStyle(color)).digest('base64');
-    return send(res, 200, html, undefined, feed ? { 'Content-Security-Policy': SECURITY_HEADERS['Content-Security-Policy'].replace("style-src 'self'", `style-src 'self' 'unsafe-hashes' 'sha256-${styleHash}'`) } : {});
+    return send(res, 200, html, undefined, feeds.length ? { 'Content-Security-Policy': SECURITY_HEADERS['Content-Security-Policy'].replace("style-src 'self'", `style-src 'self' 'unsafe-hashes' 'sha256-${styleHash}'`) } : {});
   }
 
   // --- Publisher space: sign-in link, then a dashboard reached by that link ---
   if (method === 'POST' && path === '/publishers') {
     const form = await readForm(req);
     const p = v.page(config, brand, locale(form.get('lang')));
-    if (form.get('terms') !== '1') return send(res, 422, v.publishersPage(p, null, p.m.publisherTermsRequired));
+    if (form.get('terms') !== '1') return send(res, 422, v.publishersPage(p, [], p.m.publisherTermsRequired));
     const r = await requestPublisherLink(ctx, form.get('email') ?? '', clientIp(ctx, req), p.locale);
     if (r === 'invalid') return send(res, 422, v.messagePage(p, p.m.publisherTitle, p.m.invalidEmail));
     if (r === 'rate-limited') return send(res, 429, v.messagePage(p, p.m.tooManyTitle, p.m.tooManyText));
@@ -234,7 +258,54 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
     }
   }
 
+  // --- OPML import, for a visitor ---
+  if (path === '/import') {
+    if (method === 'GET') return send(res, 200, v.importPage(v.page(config, brand, locale(), here)));
+    if (method === 'POST') {
+      const { form, file } = await readUpload(req);
+      const p = v.page(config, brand, locale(form.get('lang')));
+      const email = normalizeEmail(form.get('email') ?? '');
+      if (!email) return send(res, 422, v.importPage(p, p.m.invalidEmail));
+      const urls = cleanFeedUrls((parseOpml(file) ?? []).map((f) => f.url), MAX_SUBSCRIPTIONS_PER_ADDRESS);
+      if (urls.length === 0) return send(res, 422, v.importPage(p, p.m.join.importInvalid));
+      if (!allowImport(ctx, req)) return send(res, 429, v.messagePage(p, p.m.tooManyTitle, p.m.tooManyText));
+      requestMany(ctx, { email, urls, locale: p.locale });
+      return send(res, 200, v.checkMailboxPage(p));
+    }
+  }
+
+  // --- Following the page one is on: bookmark, and the Share menu of an installed web app ---
+  if (method === 'GET' && path === '/share') {
+    const p = v.page(config, brand, locale(), here);
+    const shared = ['url', 'text', 'title'].map((k) => url.searchParams.get(k) ?? '');
+    if (shared.every((s) => !s.trim())) return send(res, 200, v.sharePage(p));
+    // Many Android apps put the address inside "text".
+    const found = shared.map((s) => /https?:\/\/[^\s<>"']+/i.exec(s)?.[0]).find(Boolean);
+    if (!found) return send(res, 422, v.sharePage(p, p.m.join.shareNothing));
+    return redirect(res, `/s?feed=${encodeURIComponent(found)}`);
+  }
+  if (method === 'GET' && path === '/manifest.webmanifest') {
+    const icons = [192, 512].filter((n) => brand.files.has(`/brand/icon-${n}.png`)).map((n) => ({ src: `/brand/icon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png' }));
+    return send(res, 200, JSON.stringify({
+      id: '/', name: config.serviceName, short_name: config.serviceName, start_url: '/', scope: '/', display: 'standalone',
+      background_color: '#fdfcf8', theme_color: config.mailColor, icons,
+      share_target: { action: '/share', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } },
+    }), 'application/manifest+json; charset=utf-8', { 'Cache-Control': 'public, max-age=86400' });
+  }
+
   // --- Feed preview and subscription form ---
+  if (method === 'GET' && path === '/s' && url.searchParams.getAll('feed').length > 1) {
+    const p = v.page(config, brand, locale(), here);
+    const urls = cleanFeedUrls(url.searchParams.getAll('feed'), MAX_LINK_FEEDS);
+    if (urls.length === 0) return send(res, 400, v.feedErrorPage(p, '', p.m.invalidFeedUrl));
+    // Counted like a few previews: the page reads every feed.
+    const key = `preview-ip:${fingerprint(config.secret, clientIp(ctx, req))}`;
+    for (let i = 0; i < Math.ceil(urls.length / 5); i++) {
+      if (!allow(ctx.db, key, 60, HOUR, now)) return send(res, 429, v.messagePage(p, p.m.tooManyTitle, p.m.tooManyText));
+    }
+    count(ctx, 'sub.previewed');
+    return send(res, 200, await manyFeedsPage(ctx, p, urls));
+  }
   if (method === 'GET' && path === '/s') {
     const p = v.page(config, brand, locale(), here);
     // "flux" is accepted too: links published before the switch to English use it.
@@ -257,6 +328,13 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
     const p = v.page(config, brand, locale(form.get('lang')));
     const feedUrl = form.get('feed') ?? '';
     const email = form.get('email') ?? '';
+    const several = cleanFeedUrls(form.getAll('feed'), MAX_LINK_FEEDS);
+    if (several.length > 1) {
+      if (!normalizeEmail(email)) return send(res, 422, await manyFeedsPage(ctx, p, several, p.m.invalidEmail));
+      if (!allow(ctx.db, `sub-ip:${fingerprint(config.secret, clientIp(ctx, req))}`, 20, HOUR, now)) return send(res, 429, v.messagePage(p, p.m.tooManyTitle, p.m.tooManyText));
+      requestMany(ctx, { email, urls: several, locale: p.locale });
+      return send(res, 200, v.checkMailboxPage(p));
+    }
     const outcome = await requestSubscription(ctx, { email, feedUrl, ip: clientIp(ctx, req), locale: p.locale });
     if (outcome.kind === 'sent') return send(res, 200, v.checkMailboxPage(p));
     if (outcome.kind === 'rate-limited') return send(res, 429, v.messagePage(p, p.m.tooManyTitle, p.m.tooManyText));
@@ -291,6 +369,35 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
       if (isLocale(form.get('lang'))) setLocale(ctx, sub.subscriber_id, p.locale);
       return send(res, 200, v.confirmedPage(p, sub.feed.title, unsubscribeUrl(config, sub.id)));
     }
+  }
+
+  // --- Confirmation of several feeds at once ---
+  m = /^\/c\/all\/([\w.-]+)$/.exec(path);
+  if (m && (method === 'GET' || method === 'POST')) {
+    const id = verifyToken(config.secret, 'confirm-many', m[1], now);
+    const request = id ? getRequest(ctx, id) : null;
+    const form = method === 'POST' ? await readForm(req) : null;
+    const p = v.page(config, brand, locale(form?.get('lang') ?? explicitLang, request?.subscriber.locale), here);
+    if (!id || !request) return send(res, 404, v.messagePage(p, p.m.expiredTitle, p.m.confirmExpiredText));
+    const pending = request.feeds.filter((f) => f.status === 'pending');
+    if (method === 'GET' && pending.length) return send(res, 200, v.confirmManyPage(p, path, pending.map((f) => f.title), describeSchedule(config, p.locale, request.subscriber, now)));
+    if (method === 'POST') {
+      confirmRequest(ctx, id);
+      if (isLocale(form?.get('lang'))) setLocale(ctx, request.subscriber.id, p.locale);
+    }
+    return send(res, 200, v.confirmedManyPage(p, request.feeds.length));
+  }
+
+  // --- Keyword alerts stopped from the email, RFC 8058 included ---
+  m = /^\/u\/alerts\/([\w.-]+)$/.exec(path);
+  if (m && (method === 'GET' || method === 'POST')) {
+    const id = verifyToken(config.secret, 'stop-alerts', m[1], now);
+    const subscriber = id ? getSubscriber(ctx, id) : null;
+    const form = method === 'POST' ? await readForm(req).catch(() => new URLSearchParams()) : null;
+    const p = v.page(config, brand, locale(form?.get('lang') ?? explicitLang, subscriber?.locale), here);
+    if (!id) return send(res, 404, v.messagePage(p, p.m.invalidUnsubscribeTitle, p.m.invalidUnsubscribeText));
+    if (method === 'POST') setAlertWords(ctx, id, '');
+    return send(res, 200, v.stopAlertsPage(p, path, method === 'POST' || !subscriber?.alert_words));
   }
 
   // --- Unsubscribe: GET shows a button, POST unsubscribes (also RFC 8058, without further confirmation) ---
@@ -348,6 +455,31 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
       return send(res, 200, v.accountLinkSentPage(p));
     }
   }
+  m = /^\/m\/([\w.-]+)\/(feeds\.opml|import)$/.exec(path);
+  if (m) {
+    const id = verifyToken(config.secret, 'manage', m[1], now);
+    const subscriber = id ? getSubscriber(ctx, id) : null;
+    if (!subscriber) {
+      const p = v.page(config, brand, locale(explicitLang));
+      return send(res, 404, v.messagePage(p, p.m.expiredTitle, p.m.manageExpiredText));
+    }
+    if (method === 'GET' && m[2] === 'feeds.opml') {
+      const feeds = listSubscriptions(ctx, subscriber.id).filter((s) => s.status === 'active').map((s) => ({ url: s.feed_url, title: s.feed_title, siteUrl: s.site_url }));
+      return send(res, 200, buildOpml(config.serviceName, feeds, now), 'text/x-opml; charset=utf-8', { 'Content-Disposition': 'attachment; filename="feeds.opml"' });
+    }
+    if (method === 'POST' && m[2] === 'import') {
+      const { form, file } = await readUpload(req);
+      const p = v.page(config, brand, locale(form.get('lang'), subscriber.locale));
+      const urls = cleanFeedUrls((parseOpml(file) ?? []).map((f) => f.url), MAX_SUBSCRIPTIONS_PER_ADDRESS);
+      if (urls.length === 0) return send(res, 422, v.messagePage(p, p.m.join.importTitle, p.m.join.importInvalid));
+      if (!allowImport(ctx, req)) return send(res, 429, v.messagePage(p, p.m.tooManyTitle, p.m.tooManyText));
+      // Slow sites can take minutes: past a few seconds the reader stops waiting, not the import.
+      const work = importFeeds(ctx, subscriber.id, urls);
+      inBackground(ctx, async () => { await work; });
+      const result = await Promise.race([work, new Promise<null>((r) => { setTimeout(() => r(null), IMPORT_WAIT_MS).unref(); })]);
+      return send(res, 200, result ? v.importedPage(p, `/m/${m[1]}`, result) : v.messagePage(p, p.m.join.importTitle, p.m.join.importRunning));
+    }
+  }
   m = /^\/m\/([\w.-]+)$/.exec(path);
   if (m) {
     const id = verifyToken(config.secret, 'manage', m[1], now);
@@ -358,7 +490,7 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
       // Switching language here also switches the language of the emails.
       if (isLocale(explicitLang) && explicitLang !== subscriber.locale) setLocale(ctx, subscriber.id, explicitLang);
       return send(res, 200, v.accountPage(p, path, subscriber.email, listSubscriptions(ctx, subscriber.id), {
-        now, watch: readerHasWatch(subscriber, now), planUntil: subscriber.plan_until, result: url.searchParams.get('result'), mailStyle: subscriber.mail_style,
+        now, watch: readerHasWatch(subscriber, now), planUntil: subscriber.plan_until, result: url.searchParams.get('result'), mailStyle: subscriber.mail_style, alertWords: subscriber.alert_words,
         digest: accountDigest(ctx, p.locale, subscriber, now),
       }));
     }
@@ -380,6 +512,10 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
         const hour = form.has('hour') ? Number(form.get('hour')) : null;
         const weekday = form.has('day') ? Number(form.get('day')) : null;
         setSchedule(ctx, subscriber.id, isCadence(cadence) ? cadence : null, hour, weekday);
+        result = 'saved';
+      }
+      if (action === 'alerts' && readerHasWatch(subscriber, now)) {
+        setAlertWords(ctx, subscriber.id, form.get('words') ?? '');
         result = 'saved';
       }
       if (action === 'style') {
@@ -483,6 +619,27 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
   send(res, 404, v.messagePage(p, p.m.notFoundTitle, p.m.notFoundText));
 }
 
+/** How long the account page waits for an import before letting it finish on its own. */
+const IMPORT_WAIT_MS = 10_000;
+
+/** An import makes this server read up to a hundred feeds: a few a day per visitor. */
+function allowImport(ctx: Ctx, req: Req): boolean {
+  return allow(ctx.db, `import-ip:${fingerprint(ctx.config.secret, clientIp(ctx, req))}`, 5, DAY, ctx.now());
+}
+
+/** The page of a link that names several feeds. */
+async function manyFeedsPage(ctx: Ctx, p: v.Page, urls: string[], error?: string): Promise<string> {
+  const { loaded, failed } = await loadMany(ctx, urls);
+  const items = [
+    ...loaded.map((l) => ({ url: l.url, title: l.feed.title, latest: v.latestEntries(l.feed, 1)[0]?.title ?? null, readable: true })),
+    ...failed.map((url) => ({ url, title: '', latest: null, readable: false })),
+  ];
+  // A publisher's name only when every feed is theirs.
+  const pubs = loaded.map((l) => brandingFor(ctx, l));
+  const publisher = pubs.length && pubs.every((b) => b && b.domain === pubs[0]?.domain) ? pubs[0] : null;
+  return v.manyPage(p, items, { error, publisher });
+}
+
 const xml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c] as string);
 
 /** The operator's news as an Atom feed: the service's own news can be followed by email, too. */
@@ -517,7 +674,7 @@ function home(p: v.Page): string {
 
 function sitemap(config: Ctx['config'], brand: Brand): string {
   const pages = brand.pages ?? NO_PAGES;
-  const paths = [...new Set(['/', '/publishers', '/privacy', '/terms', '/legal', '/robot', ...pages.byPath.keys()])];
+  const paths = [...new Set(['/', '/publishers', '/import', '/share', '/privacy', '/terms', '/legal', '/robot', ...pages.byPath.keys()])];
   if (newsItems(pages, config.defaultLocale, config.defaultLocale).length) paths.push('/news');
   const at = (path: string, l: string) => `${config.baseUrl}${path}?lang=${l}`;
   return `<?xml version="1.0" encoding="utf-8"?>

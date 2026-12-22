@@ -175,7 +175,7 @@ describe('account page', () => {
 
   it('without the plan: one line about it, and the forms are refused', async () => {
     const html = await (await fetch(site + manage)).text();
-    assert.match(html, /With the Watch plan: keyword filters/);
+    assert.match(html, /With the Watch plan: instant alerts on the words you choose, keyword filters/);
     // Trial over, daily asked for, no plan: the page says what they get, and why.
     assert.match(html, /You get a weekly digest, gathering all your feeds\./);
     assert.match(html, /Daily digests come with a paid plan: until then, you get a weekly digest\./);

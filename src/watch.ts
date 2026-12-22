@@ -20,6 +20,7 @@ export { READER_PLANS, type ReaderPlan } from './schedule.ts';
 export const MAX_FILTERED = 50;
 export const WORDS_MAX = 300;
 
+/** Filters, pauses and alerts. */
 export function readerHasWatch(s: Pick<SubscriberRow, 'plan' | 'plan_until'>, now: number): boolean {
   return s.plan === 'watch' && (s.plan_until === null || s.plan_until > now);
 }
@@ -69,6 +70,14 @@ export function passesFilters(include: string, exclude: string, text: string): b
   const inc = pattern(include);
   const exc = pattern(exclude);
   return (!inc || inc.test(t)) && !(exc && exc.test(t));
+}
+
+/** The words of the list that appear in the text, folded; none for an empty list. */
+export function matchedWords(words: string, text: string): string[] {
+  const re = pattern(words);
+  if (!re) return [];
+  const t = fold(text);
+  return re.test(t) ? parseWords(words).filter((w) => pattern(w)?.test(t)) : [];
 }
 
 export function isPaused(s: Pick<SubscriptionRow, 'paused_from' | 'paused_until'>, firstSeenAt: number): boolean {

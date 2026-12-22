@@ -6,13 +6,21 @@ setting that must be changed is called out under **Upgrading**. Images:
 
 ## Unreleased
 
-**Upgrading**: the database schema goes from 8 to 9 at start-up. Set `MAIL_COLOR` to your colour.
+**Upgrading**: the database schema goes from 8 to 10 at start-up. Set `MAIL_COLOR` to your colour.
 
 - **Emails redesigned**: digests, confirmation and sign-in links share one layout that adapts to
   phones and dark mode, with a button for the main link. Still nothing loaded from a server, no
   pixel, no rewritten link; the text version is unchanged.
 - **Readers choose a style** on their account page: classic, compact (titles only), large type or
   plain text (no HTML at all), with an example of each (`/email-preview`).
+- **Several feeds at once**: a link naming up to 20 feeds, with one confirmation for all.
+- **OPML**: import at `/import` or from the account page (nothing to confirm there), export from
+  the account page.
+- **A form for publishers**, next to the link and the button, and in the WordPress plugin (1.1.0).
+- **Following the page one is on** (`/share`): a bookmark, and the Share menu of Android once the
+  site is installed; add `icon-192.png` and `icon-512.png` to your brand folder.
+- **Keyword alerts** (watch plan): an entry with one of the reader's words is sent at once, not
+  repeated in the digest; 10 a day at most, stopped in one click.
 - **Publishers with a paid plan have their look in emails**: logo (inside the email), colour,
   font and a line of text, above their own entries and on the confirmation email, with previews.
 
