@@ -36,6 +36,9 @@ export interface PublisherRow {
   mail_color: string;
   mail_font: MailFont;
   mail_tagline: string;
+  api_key_hint: string;
+  webhook_url: string;
+  webhook_secret: string;
   locale: Locale;
   created_at: number;
   terms_version: number | null;

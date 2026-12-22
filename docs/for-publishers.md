@@ -124,6 +124,8 @@ A paid plan adds:
   others get their own plan's cadence, and the publisher is told by email (twice, a month
   apart). Readers who chose weekly or monthly keep their choice.
 
+- with `business`: an **API** and **webhooks** ([api.md](api.md)).
+
 When the plan ends, these extras stop at once. The name, welcome text on the page, counts and
 every subscription stay: readers are never affected by a publisher's plan.
 

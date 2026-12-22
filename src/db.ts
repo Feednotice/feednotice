@@ -288,6 +288,42 @@ const MIGRATIONS: Migration[] = [
   CREATE INDEX subscriptions_request ON subscriptions(request_id) WHERE request_id IS NOT NULL;
   ALTER TABLE subscribers ADD COLUMN alert_words TEXT NOT NULL DEFAULT '';
   `,
+  // 11: full-text search over entries (src/search.ts), kept in step by triggers; the publishers'
+  // API key and webhooks (src/api.ts, src/webhooks.ts).
+  `
+  CREATE VIRTUAL TABLE entries_fts USING fts5(title, summary, content = 'entries', content_rowid = 'id', tokenize = 'unicode61 remove_diacritics 2');
+  INSERT INTO entries_fts (entries_fts) VALUES ('rebuild');
+  CREATE TRIGGER entries_fts_insert AFTER INSERT ON entries BEGIN
+    INSERT INTO entries_fts (rowid, title, summary) VALUES (new.id, new.title, new.summary);
+  END;
+  CREATE TRIGGER entries_fts_delete AFTER DELETE ON entries BEGIN
+    INSERT INTO entries_fts (entries_fts, rowid, title, summary) VALUES ('delete', old.id, old.title, old.summary);
+  END;
+  CREATE TRIGGER entries_fts_update AFTER UPDATE OF title, summary ON entries BEGIN
+    INSERT INTO entries_fts (entries_fts, rowid, title, summary) VALUES ('delete', old.id, old.title, old.summary);
+    INSERT INTO entries_fts (rowid, title, summary) VALUES (new.id, new.title, new.summary);
+  END;
+
+  ALTER TABLE publishers ADD COLUMN api_key_hash TEXT;
+  ALTER TABLE publishers ADD COLUMN api_key_hint TEXT NOT NULL DEFAULT '';
+  ALTER TABLE publishers ADD COLUMN webhook_url TEXT NOT NULL DEFAULT '';
+  ALTER TABLE publishers ADD COLUMN webhook_secret TEXT NOT NULL DEFAULT '';
+  CREATE UNIQUE INDEX publishers_api_key ON publishers(api_key_hash) WHERE api_key_hash IS NOT NULL;
+  -- next_at: when to try (again); NULL once delivered or given up.
+  CREATE TABLE webhook_events (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    publisher_id INTEGER NOT NULL REFERENCES publishers(id) ON DELETE CASCADE,
+    type         TEXT NOT NULL,
+    body         TEXT NOT NULL,
+    attempts     INTEGER NOT NULL DEFAULT 0,
+    next_at      INTEGER,
+    created_at   INTEGER NOT NULL,
+    delivered_at INTEGER,
+    last_error   TEXT
+  );
+  CREATE INDEX webhook_events_due ON webhook_events(next_at) WHERE next_at IS NOT NULL;
+  CREATE INDEX webhook_events_publisher ON webhook_events(publisher_id, id);
+  `,
 ];
 
 export const SCHEMA_VERSION = 1 + MIGRATIONS.length;

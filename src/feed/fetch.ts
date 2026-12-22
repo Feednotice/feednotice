@@ -213,6 +213,41 @@ function requestOnce(url: string, opts: FetchOptions, conditional: boolean): Pro
   });
 }
 
+/**
+ * Posts JSON to an address someone gave us: https only, public addresses only, no redirect, and
+ * the answer's body is not read. Same protections as reading a feed.
+ */
+export function postJson(url: string, body: string, headers: Record<string, string>, opts: { userAgent: string; allowPrivate?: boolean; timeoutMs?: number }): Promise<{ ok: true } | { ok: false; error: string }> {
+  return new Promise((resolve) => {
+    let u: URL;
+    try {
+      u = new URL(url);
+    } catch {
+      return resolve({ ok: false, error: 'invalid address' });
+    }
+    const hostIp = u.hostname.replace(/^\[|\]$/g, '');
+    if (u.protocol !== 'https:' && !(opts.allowPrivate && u.protocol === 'http:')) return resolve({ ok: false, error: 'not https' });
+    if (!opts.allowPrivate && net.isIP(hostIp) && !isPublicAddress(hostIp)) return resolve({ ok: false, error: 'non-public address' });
+    const timeoutMs = opts.timeoutMs ?? 10_000;
+    const req = (u.protocol === 'https:' ? https : http).request(u, {
+      method: 'POST',
+      headers: { ...headers, 'User-Agent': opts.userAgent, 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body) },
+      lookup: opts.allowPrivate ? undefined : safeLookup,
+    }, (res) => {
+      clearTimeout(deadline);
+      const status = res.statusCode ?? 0;
+      res.destroy();
+      resolve(status >= 200 && status < 300 ? { ok: true } : { ok: false, error: `HTTP ${status}` });
+    });
+    const deadline = setTimeout(() => req.destroy(new Error('no answer in time')), timeoutMs);
+    req.on('error', (e: NodeJS.ErrnoException) => {
+      clearTimeout(deadline);
+      resolve({ ok: false, error: e.code === 'EPRIVATE' ? 'non-public address' : e.message.slice(0, 200) });
+    });
+    req.end(body);
+  });
+}
+
 function decompress(res: http.IncomingMessage, encoding: string | undefined): NodeJS.ReadableStream & { destroy(): void } {
   let decoder: zlib.Gunzip | zlib.Inflate | zlib.BrotliDecompress;
   switch ((encoding ?? '').trim().toLowerCase()) {

@@ -16,6 +16,7 @@ HTTPS proxy, all in Docker.
 - [Translations](docs/translations.md): adding a language, reviewing German and Spanish
 - [Privacy](docs/privacy.md): what is stored, for how long; a starting point for your GDPR register
 - [For publishers](docs/for-publishers.md): the link to add next to a feed, WebSub, the publisher space
+- [Publisher API and webhooks](docs/api.md): for publishers on the business plan
 - [WordPress plugin](integrations/wordpress/README.md): the link or button after posts, in a widget, as a shortcode
 - [Name and logo](TRADEMARKS.md): run the code under your own name
 - [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
@@ -56,6 +57,7 @@ HTTPS proxy, all in Docker.
 - **Polite reading**: one read per feed whatever the number of subscribers, conditional
   requests, backoff, WebSub when the feed has a hub, and a `/robot` page for publishers.
 - **Deliverability**: DKIM signing, bounce handling through the bundled MTA, warm-up caps.
+- **Search** in the titles and summaries of the feeds one follows, with daily digests.
 - **Keyword alerts, filters and pauses** (a paid plan for readers, set by the operator): only the entries with
   given words, never those with others; a feed paused for a week or until resumed.
 - **Dead feeds**: when a feed stops answering, its subscribers are told; it is retried daily and
@@ -179,6 +181,8 @@ src/
   schedule.ts        who gets their digest how often: plans, trial, sponsored feeds, slots
   watch.ts           readers' watch plan: keyword filters and pauses
   alerts.ts          watch plan: entries with the reader's words, sent at once
+  search.ts          full-text search in a reader's feeds (SQLite FTS5)
+  api.ts, webhooks.ts  what publishers on the business plan can automate (docs/api.md)
   many.ts, opml.ts   several feeds in one request; OPML import and export
   cycle.ts           one round (read, then send), under a database lock
   purge.ts           GDPR erasure

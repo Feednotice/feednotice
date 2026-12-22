@@ -60,7 +60,7 @@ export function confirmationAllowed(ctx: Ctx, email: string): boolean {
  */
 export async function requestSubscription(
   ctx: Ctx,
-  input: { email: string; feedUrl: string; ip: string; locale: Locale },
+  input: { email: string; feedUrl: string; locale: Locale; ip?: string; limit?: { key: string; max: number } },
 ): Promise<SubscribeOutcome> {
   const { config, db } = ctx;
   const email = normalizeEmail(input.email);
@@ -69,7 +69,8 @@ export async function requestSubscription(
   if (!feedUrl) return { kind: 'invalid-feed-url' };
 
   const now = ctx.now();
-  if (!allow(db, `sub-ip:${fingerprint(config.secret, input.ip)}`, 20, HOUR, now)) return { kind: 'rate-limited' };
+  const limit = input.limit ?? { key: `sub-ip:${fingerprint(config.secret, input.ip ?? 'unknown')}`, max: 20 };
+  if (!allow(db, limit.key, limit.max, HOUR, now)) return { kind: 'rate-limited' };
 
   const loaded = await loadFeedCached(ctx, feedUrl);
   if (!loaded.ok) return { kind: 'feed-error', code: loaded.code };

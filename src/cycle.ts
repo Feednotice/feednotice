@@ -14,6 +14,7 @@ import { checkAlerts, sendOpsReport } from './ops.ts';
 import { defaultVerifyDeps, recheckDomains } from './publishers.ts';
 import { sendCeilingNotices } from './schedule.ts';
 import { count } from './stats.ts';
+import { collectEvents, deliverWebhooks } from './webhooks.ts';
 import { renewWebSub } from './websub.ts';
 
 const LOCK_TTL = 30 * 60_000;
@@ -52,6 +53,12 @@ export async function runCycle(ctx: Ctx): Promise<boolean> {
     await sendOpsReport(ctx).catch((e: Error) => ctx.log(`daily report failed: ${e.message}`));
     await checkAlerts(ctx).catch((e: Error) => ctx.log(`alert check failed: ${e.message}`));
     await sendCeilingNotices(ctx).catch((e: Error) => ctx.log(`ceiling notices failed: ${e.message}`));
+    try {
+      collectEvents(ctx);
+    } catch (e) {
+      ctx.log(`webhook events failed: ${(e as Error).message}`);
+    }
+    await deliverWebhooks(ctx).catch((e: Error) => ctx.log(`webhooks failed: ${e.message}`));
     await renewWebSub(ctx).catch((e: Error) => ctx.log(`WebSub renewal failed: ${e.message}`));
     await recheckDomains(ctx, ctx.publisherVerify ?? defaultVerifyDeps(ctx)).catch((e: Error) => ctx.log(`domain recheck failed: ${e.message}`));
     return true;
