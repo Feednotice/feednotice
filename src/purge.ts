@@ -5,6 +5,7 @@ import { transaction } from './db.ts';
 import { DEAD_GRACE_DAYS } from './feeds.ts';
 import { purgePublishers } from './publishers.ts';
 import { DAY } from './ratelimit.ts';
+import { WEBHOOK_KEEP } from './webhooks.ts';
 import { purgeStats } from './stats.ts';
 
 export interface PurgeReport {
@@ -30,6 +31,7 @@ export function purge(ctx: Ctx): PurgeReport {
     const subscribers = db.prepare('DELETE FROM subscribers WHERE NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.subscriber_id = subscribers.id)').run();
     // Feeds nobody follows any more: forgotten, with their entries.
     const feeds = db.prepare('DELETE FROM feeds WHERE NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.feed_id = feeds.id)').run();
+    db.prepare('DELETE FROM webhook_events WHERE created_at < ?').run(now - WEBHOOK_KEEP);
     // Requests for several feeds, past the life of their confirmation link.
     db.prepare('DELETE FROM subscription_requests WHERE created_at < ?').run(now - config.pendingTtlDays * DAY);
     // Delivery records no longer needed (beyond the sending horizon, see delivery.ts).

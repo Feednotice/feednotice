@@ -12,6 +12,9 @@ import { decodeBody } from '../feed/fetch.ts';
 import { cleanFeedUrls, confirmRequest, getRequest, importFeeds, loadMany, MAX_LINK_FEEDS, requestMany } from '../many.ts';
 import { inBackground } from '../mail/quota.ts';
 import { buildOpml, OPML_MAX_BYTES, parseOpml } from '../opml.ts';
+import { createApiKey, handleApi, revokeApiKey } from '../api.ts';
+import { QUERY_MAX, searchEntries } from '../search.ts';
+import { deliverWebhooks, enqueue, recentEvents, setWebhook } from '../webhooks.ts';
 import { isMailStyle } from '../mail/design.ts';
 import { parseBounce } from '../mail/bounce.ts';
 import { recipientTagger } from '../mail/mailer.ts';
@@ -218,7 +221,7 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
       const stats = publisherStats(ctx, fresh.id);
       const plan = effectivePlan(fresh, now);
       return send(res, 200, v.publisherPage(p, path, fresh, listDomains(ctx, fresh.id), stats, url.searchParams.get('result'), {
-        plan, logo: logoPath(ctx, fresh), growth: plan === 'free' ? null : publisherGrowth(ctx, stats),
+        plan, logo: logoPath(ctx, fresh), growth: plan === 'free' ? null : publisherGrowth(ctx, stats), events: plan === 'business' ? recentEvents(ctx, fresh.id) : null,
       }));
     }
     if (form) {
@@ -239,6 +242,19 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
         result = r === 'added' ? '' : r;
       }
       if (action === 'remove' && owned) removeDomain(ctx, publisher.id, owned.id);
+      if (effectivePlan(publisher, now) === 'business') {
+        // Shown once, on this answer only: the page never holds the key again.
+        if (action === 'api-key') return send(res, 200, v.apiKeyPage(p, path, createApiKey(ctx, publisher.id)));
+        if (action === 'api-revoke') {
+          revokeApiKey(ctx, publisher.id);
+          result = 'saved';
+        }
+        if (action === 'webhook') result = setWebhook(ctx, publisher.id, form.get('url') ?? '');
+        if (action === 'webhook-test' && publisher.webhook_url && allow(ctx.db, `webhook-test:${publisher.id}`, 10, HOUR, now)) {
+          enqueue(ctx, publisher.id, 'ping', {});
+          await deliverWebhooks(ctx);
+        }
+      }
       if (action === 'mail' && effectivePlan(publisher, now) !== 'free') {
         setMailLook(ctx, publisher.id, { color: form.get('color') ?? '', font: form.get('font') ?? '', tagline: form.get('tagline') ?? '' });
         result = 'saved';
@@ -256,6 +272,12 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
       }
       return redirect(res, `${path}?lang=${p.locale}${result ? `&result=${result}` : ''}`);
     }
+  }
+
+  // --- API for publishers (docs/api.md) ---
+  if (path.startsWith('/api/')) {
+    const r = await handleApi(ctx, { method, path, authorization: req.headers.authorization ?? '', body: () => readBody(req, 16 * 1024) });
+    return send(res, r.status, JSON.stringify(r.body), 'application/json; charset=utf-8');
   }
 
   // --- OPML import, for a visitor ---
@@ -455,13 +477,18 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
       return send(res, 200, v.accountLinkSentPage(p));
     }
   }
-  m = /^\/m\/([\w.-]+)\/(feeds\.opml|import)$/.exec(path);
+  m = /^\/m\/([\w.-]+)\/(feeds\.opml|import|search)$/.exec(path);
   if (m) {
     const id = verifyToken(config.secret, 'manage', m[1], now);
     const subscriber = id ? getSubscriber(ctx, id) : null;
     if (!subscriber) {
       const p = v.page(config, brand, locale(explicitLang));
       return send(res, 404, v.messagePage(p, p.m.expiredTitle, p.m.manageExpiredText));
+    }
+    if (method === 'GET' && m[2] === 'search' && allowsDaily(config, subscriber, now)) {
+      const p = v.page(config, brand, locale(explicitLang, subscriber.locale), here);
+      const q = (url.searchParams.get('q') ?? '').trim().slice(0, QUERY_MAX);
+      return send(res, 200, v.searchPage(p, `/m/${m[1]}`, q, searchEntries(ctx, subscriber.id, q)));
     }
     if (method === 'GET' && m[2] === 'feeds.opml') {
       const feeds = listSubscriptions(ctx, subscriber.id).filter((s) => s.status === 'active').map((s) => ({ url: s.feed_url, title: s.feed_title, siteUrl: s.site_url }));
@@ -490,7 +517,7 @@ async function handle(ctx: Ctx, brand: Brand, req: Req, res: Res): Promise<void>
       // Switching language here also switches the language of the emails.
       if (isLocale(explicitLang) && explicitLang !== subscriber.locale) setLocale(ctx, subscriber.id, explicitLang);
       return send(res, 200, v.accountPage(p, path, subscriber.email, listSubscriptions(ctx, subscriber.id), {
-        now, watch: readerHasWatch(subscriber, now), planUntil: subscriber.plan_until, result: url.searchParams.get('result'), mailStyle: subscriber.mail_style, alertWords: subscriber.alert_words,
+        now, watch: readerHasWatch(subscriber, now), planUntil: subscriber.plan_until, result: url.searchParams.get('result'), mailStyle: subscriber.mail_style, alertWords: subscriber.alert_words, search: allowsDaily(config, subscriber, now),
         digest: accountDigest(ctx, p.locale, subscriber, now),
       }));
     }

@@ -17,9 +17,13 @@ import {
 import { MAX_SUBSCRIPTIONS_PER_ADDRESS, type SubscriptionListItem } from '../subscriptions.ts';
 import { ALERTS_PER_DAY } from '../alerts.ts';
 import type { ImportResult } from '../many.ts';
+import { QUERY_MAX, SEARCH_LIMIT, type Found } from '../search.ts';
+import type { WebhookRow } from '../webhooks.ts';
 import { WORDS_MAX } from '../watch.ts';
 import type { Brand } from './brand.ts';
 import { navPages, newsItems, pageIn, type SitePage } from './pages.ts';
+
+const API_DOCS = 'https://github.com/Feednotice/feednotice/blob/main/docs/api.md';
 
 /** What every page needs: configuration, language, and the address to switch language on. */
 export interface Page {
@@ -332,6 +336,59 @@ ${r.failed.length ? `<p>${esc(m.join.importFailed)}</p>\n<ul>${r.failed.map((u) 
 <p><a href="${esc(withLang(back, locale))}">${esc(m.accountTitle)}</a></p>`);
 }
 
+function searchForm(p: Page, account: string, q: string): string {
+  const { m } = p;
+  return `<h2>${esc(m.search.heading)}</h2>
+<form action="${esc(`${account}/search`)}" method="get">
+${langInput(p)}
+<label for="q">${esc(m.search.label)}</label>
+<input id="q" name="q" type="text" maxlength="${QUERY_MAX}" required value="${esc(q)}">
+<button class="quiet" type="submit">${esc(m.search.button)}</button>
+</form>`;
+}
+
+/** Past entries of the reader's feeds with the words they typed. */
+export function searchPage(p: Page, account: string, q: string, found: Found[]): string {
+  const { m, config, locale } = p;
+  const shown = found.slice(0, SEARCH_LIMIT);
+  return layout(p, m.search.heading, `
+<p><a href="${esc(withLang(account, locale))}">${esc(m.accountTitle)}</a></p>
+${searchForm(p, account, q)}
+${q === '' ? '' : shown.length === 0 ? `<p>${esc(m.search.none)}</p>` : `<ul class="entries">
+${shown.map((e) => `<li><span class="title"><a href="${esc(e.link ?? e.site_url ?? e.feed_url)}">${esc(e.title || m.untitled)}</a></span><br><span class="muted">${esc(e.feed_title)} · ${esc(formatDate(locale, config.timeZone, e.published_at ?? e.first_seen_at))}</span>${e.summary ? `<br>${esc(truncate(e.summary, 240))}` : ''}</li>`).join('\n')}
+</ul>${found.length > SEARCH_LIMIT ? `\n<p class="muted">${esc(m.search.more(SEARCH_LIMIT))}</p>` : ''}`}`);
+}
+
+/** A new API key, shown this once. */
+export function apiKeyPage(p: Page, back: string, key: string): string {
+  const { m, locale } = p;
+  return layout(p, m.api.heading, `<h1>${esc(m.api.keyNew)}</h1>
+<p>${esc(m.api.keyOnce)}</p>
+<pre>${esc(key)}</pre>
+<p><a href="${esc(withLang(back, locale))}">${esc(m.publisherTitle)}</a></p>`);
+}
+
+/** Key and webhook settings (business plan). */
+function apiSection(p: Page, action: string, publisher: PublisherRow, events: WebhookRow[]): string {
+  const { m, config, locale } = p;
+  const a = m.api;
+  const form = (name: string, label: string, body = '') => `<form action="${esc(action)}" method="post"><input type="hidden" name="action" value="${name}">${langInput(p)}${body}<button class="quiet" type="submit">${esc(label)}</button></form>`;
+  const state = (e: WebhookRow) => (e.delivered_at !== null ? a.delivered : e.next_at !== null ? a.waiting(e.last_error ?? '') : a.failed(e.last_error ?? ''));
+  return `
+<h2>${esc(a.heading)}</h2>
+<p>${esc(a.intro)} <a href="${esc(API_DOCS)}">${esc(a.docs)}</a></p>
+<p>${esc(publisher.api_key_hint ? a.keyCurrent(publisher.api_key_hint) : a.keyNone)}</p>
+${form('api-key', publisher.api_key_hint ? a.keyReplace : a.keyCreate)}
+${publisher.api_key_hint ? form('api-revoke', a.keyRevoke) : ''}
+${form('webhook', m.publisherSave, `
+<label for="webhook-url">${esc(a.webhookLabel)}</label>
+<input id="webhook-url" name="url" type="url" maxlength="500" placeholder="https://" value="${esc(publisher.webhook_url)}">
+`)}
+${publisher.webhook_url ? `<p class="muted">${esc(a.secret)} <code class="proof">${esc(publisher.webhook_secret)}</code></p>
+${form('webhook-test', a.test)}
+${events.length ? `<ul>${events.map((e) => `<li><code>${esc(e.type)}</code> · ${esc(formatDate(locale, config.timeZone, e.created_at))} · ${esc(state(e))}</li>`).join('')}</ul>` : ''}` : ''}`;
+}
+
 /** Following the page one is on: a bookmark on a computer, the Share menu on Android. */
 export function sharePage(p: Page, notice?: string): string {
   const { m, config } = p;
@@ -491,6 +548,8 @@ export interface AccountExtras {
   mailStyle?: MailStyle;
   /** Watch plan: the words that send an alert. */
   alertWords?: string;
+  /** May search past entries (src/search.ts). */
+  search?: boolean;
 }
 
 export function accountPage(
@@ -526,6 +585,7 @@ ${hidden('action', 'stop')}${hidden('subscription', s.id)}${langInput(p)}
 <button class="quiet" type="submit">${esc(m.accountStop)}</button></form></td>
 </tr>`).join('\n')}
 </tbody></table>`}
+${extras.search && subs.some((s) => s.status === 'active') ? searchForm(p, action, '') : ''}
 ${extras.watch ? `<h2>${esc(m.join.alertsHeading)}</h2>
 <form action="${esc(action)}" method="post">
 ${hidden('action', 'alerts')}${langInput(p)}
@@ -719,6 +779,8 @@ export interface PublisherExtras {
   logo: string | null;
   /** Weekly confirmations and departures per feed; null without a paid plan. */
   growth: Map<number, WeekRow[]> | null;
+  /** Latest webhook events; null without the business plan. */
+  events?: WebhookRow[] | null;
 }
 
 export function publisherPage(
@@ -804,6 +866,7 @@ ${stats.map((s) => `<tr><td><a href="${esc(s.url)}">${esc(s.title || s.url)}</a>
 </tbody></table>`}
 <p class="muted">${esc(m.publisherCountsNote(COUNT_FLOOR))}</p>
 ${extras.growth ? growthSection(p, stats, extras.growth) : ''}
+${extras.events ? apiSection(p, action, publisher, extras.events) : ''}
 
 <h2>${esc(m.publisherDeleteHeading)}</h2>
 <form action="${esc(action)}" method="post">
