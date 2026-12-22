@@ -14,7 +14,9 @@ import {
   COUNT_FLOOR, LOGO_MAX_BYTES, NAME_MAX, TAGLINE_MAX, TERMS_DATE, verificationDnsName, verificationFileUrl, verificationRecord, WELCOME_MAX,
   type DomainRow, type FeedStats, type Plan, type PublisherRow, type WeekRow,
 } from '../publishers.ts';
-import type { SubscriptionListItem } from '../subscriptions.ts';
+import { MAX_SUBSCRIPTIONS_PER_ADDRESS, type SubscriptionListItem } from '../subscriptions.ts';
+import { ALERTS_PER_DAY } from '../alerts.ts';
+import type { ImportResult } from '../many.ts';
 import { WORDS_MAX } from '../watch.ts';
 import type { Brand } from './brand.ts';
 import { navPages, newsItems, pageIn, type SitePage } from './pages.ts';
@@ -91,6 +93,7 @@ export function layout(p: Page, title: string, body: string, opts: { description
 ${opts.description ? `<meta name="description" content="${esc(opts.description)}">\n` : ''}<link rel="canonical" href="${esc(absoluteIn(p, locale))}">
 ${LOCALES.map((l) => `<link rel="alternate" hreflang="${l}" href="${esc(absoluteIn(p, l))}">`).join('\n')}
 ${news.length ? `<link rel="alternate" type="application/atom+xml" title="${esc(m.newsTitle)} — ${esc(config.serviceName)}" href="/news.xml?lang=${locale}">\n` : ''}<link rel="stylesheet" href="/style.css">
+<link rel="manifest" href="/manifest.webmanifest">
 ${brandLinks(p.brand)}</head>
 <body>
 <header><a class="brand" href="${esc(withLang('/', locale))}">${brandMark(p.brand)}${esc(config.serviceName)}</a><nav aria-label="${esc(m.languageSwitch)}">${switcher}</nav></header>
@@ -184,6 +187,7 @@ export function homePage(p: Page): string {
 <h1>${esc(m.homeHeading)}</h1>
 <p class="lead">${esc(m.homeIntro(config.serviceName))}</p>
 ${feedUrlForm(p, '')}
+<p class="muted"><a href="${esc(withLang('/import', p.locale))}">${esc(m.join.importTitle)}</a> · <a href="${esc(withLang('/share', p.locale))}">${esc(m.join.shareTitle)}</a></p>
 <h2>${esc(h.stepsHeading)}</h2>
 <ol class="steps">${h.steps.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>
 <h2>${esc(h.promisesHeading)}</h2>
@@ -250,8 +254,116 @@ ${langInput(p)}
 <p class="muted">${esc(m.digestPromise(config.trialDays, config.freeCadence === 'daily' ? null : m.cadence[config.freeCadence]))}</p>
 <button type="submit">${esc(m.subscribeButton)}</button>
 </form>
-<p class="muted">${esc(m.subscribeNotice(config.pendingTtlDays))} <a href="${esc(withLang('/privacy', locale))}">${esc(m.privacyLink)}</a>.
-${esc(m.subscribeTerms)} <a href="${esc(withLang('/terms', locale))}">${esc(m.termsLink)}</a>.</p>`);
+${subscribeNotice(p)}`);
+}
+
+export interface ManyItem { url: string; title: string; latest: string | null; readable: boolean }
+
+/** A link naming several feeds: tick, give one address, confirm once (src/many.ts). */
+export function manyPage(p: Page, items: ManyItem[], opts: { error?: string; publisher?: PublisherBranding | null } = {}): string {
+  const { m, config, locale } = p;
+  const ok = items.filter((i) => i.readable);
+  if (ok.length === 0) return messagePage(p, m.feedErrorTitle, m.join.manyNone);
+  const pub = opts.publisher;
+  return layout(p, m.join.manyTitle, `
+<h1>${esc(m.join.manyHeading(ok.length))}</h1>
+${pub ? `<div class="publisher">${pub.logo ? `<img class="publisher-logo" src="${esc(pub.logo)}" alt="${esc(m.logoAlt(pub.name || pub.domain))}">` : ''}<p><strong>${esc(m.publishedBy(pub.name || pub.domain))}</strong> <span class="muted">(${esc(m.verifiedDomain(pub.domain))})</span></p></div>` : ''}
+<p>${esc(m.join.manyIntro)}</p>
+<form action="/s" method="post">
+${opts.error ? `<p class="error" role="alert">${esc(opts.error)}</p>` : ''}
+<input type="hidden" name="many" value="1">${langInput(p)}
+<fieldset><legend>${esc(m.join.manyLegend)}</legend>
+${items.map((i, n) => (i.readable
+    ? `<div class="check"><input id="feed-${n}" name="feed" type="checkbox" value="${esc(i.url)}" checked> <label for="feed-${n}">${esc(i.title)}</label> <span class="muted">${esc(hostOf(i.url))}${i.latest ? `<br>${esc(truncate(i.latest, 120))}` : ''}</span></div>`
+    : `<div class="check muted">${esc(i.url)}: ${esc(m.join.manyUnavailable)}</div>`)).join('\n')}
+</fieldset>
+<label for="email">${esc(m.emailLabel)}</label>
+<input id="email" name="email" type="email" autocomplete="email" required>
+<p class="muted">${esc(m.digestPromise(config.trialDays, config.freeCadence === 'daily' ? null : m.cadence[config.freeCadence]))}</p>
+<button type="submit">${esc(m.subscribeButton)}</button>
+</form>
+${subscribeNotice(p)}`);
+}
+
+export function confirmManyPage(p: Page, action: string, feeds: string[], schedule: string): string {
+  const { m } = p;
+  return layout(p, m.confirmTitle, `
+<h1>${esc(m.confirmHeading)}</h1>
+<p>${esc(m.join.confirmManyText(feeds.length, schedule))}</p>
+<ul>${feeds.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
+<form action="${esc(action)}" method="post">${langInput(p)}<button type="submit">${esc(m.confirmButton)}</button></form>
+<p class="muted">${esc(m.confirmNote)}</p>`);
+}
+
+export function confirmedManyPage(p: Page, n: number): string {
+  const { m } = p;
+  return layout(p, m.confirmedTitle, `
+<h1>${esc(m.confirmedHeading)}</h1>
+<p>${esc(m.join.confirmedManyText(n))}</p>
+<p class="muted">${esc(m.confirmedManage)} <a href="${esc(withLang('/account', p.locale))}">${esc(m.nav.account)}</a>.</p>`);
+}
+
+/** OPML import, for a visitor: the file and an address. */
+export function importPage(p: Page, error?: string): string {
+  const { m } = p;
+  return layout(p, m.join.importTitle, `
+<h1>${esc(m.join.importTitle)}</h1>
+<p>${esc(m.join.importIntro)}</p>
+<form action="/import" method="post" enctype="multipart/form-data">
+${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}
+${langInput(p)}
+<label for="opml">${esc(m.join.importFile)}</label>
+<input id="opml" name="opml" type="file" accept=".opml,.xml,text/xml,application/xml,text/x-opml" required>
+<label for="email">${esc(m.emailLabel)}</label>
+<input id="email" name="email" type="email" autocomplete="email" required>
+<button type="submit">${esc(m.join.importButton)}</button>
+</form>
+${subscribeNotice(p)}`);
+}
+
+/** What an import from the account page did. */
+export function importedPage(p: Page, back: string, r: ImportResult): string {
+  const { m, locale } = p;
+  return layout(p, m.join.importTitle, `
+<h1>${esc(m.join.importTitle)}</h1>
+<p class="notice" role="status">${esc(m.join.importDone(r))}</p>
+${r.over ? `<p>${esc(m.join.importOver(r.over, MAX_SUBSCRIPTIONS_PER_ADDRESS))}</p>` : ''}
+${r.failed.length ? `<p>${esc(m.join.importFailed)}</p>\n<ul>${r.failed.map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` : ''}
+<p><a href="${esc(withLang(back, locale))}">${esc(m.accountTitle)}</a></p>`);
+}
+
+/** Following the page one is on: a bookmark on a computer, the Share menu on Android. */
+export function sharePage(p: Page, notice?: string): string {
+  const { m, config } = p;
+  const j = m.join;
+  const name = config.serviceName;
+  // Dragged, not clicked: this site's security policy runs no script, this one included.
+  const bookmark = `javascript:location.href='${config.baseUrl}/s?feed='+encodeURIComponent(location.href)`;
+  return layout(p, j.shareTitle, `
+<h1>${esc(j.shareTitle)}</h1>
+${notice ? `<p class="error" role="alert">${esc(notice)}</p>` : ''}
+<p>${esc(j.shareIntro(name))}</p>
+<h2>${esc(j.shareBookmarkHeading)}</h2>
+<p>${esc(j.shareBookmarkText)}</p>
+<p><a class="cta" href="${esc(bookmark)}">${esc(j.shareBookmarkLabel(name))}</a></p>
+<h2>${esc(j.sharePhoneHeading)}</h2>
+<ol class="steps">${j.sharePhoneSteps(name).map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
+<p class="muted">${esc(j.shareNote)}</p>
+${feedUrlForm(p, '')}`);
+}
+
+export function stopAlertsPage(p: Page, action: string, done: boolean): string {
+  const { m } = p;
+  return layout(p, m.join.alertStop, `<h1>${esc(m.join.alertStop)}</h1>
+<p>${esc(done ? m.join.alertStopped : m.join.alertStopText)}</p>
+${done ? '' : `<form action="${esc(action)}" method="post">${langInput(p)}<button type="submit">${esc(m.join.alertStop)}</button></form>`}`);
+}
+
+/** What happens to the address, under every form that asks for one. */
+function subscribeNotice(p: Page): string {
+  const { m, config, locale } = p;
+  return `<p class="muted">${esc(m.subscribeNotice(config.pendingTtlDays))} <a href="${esc(withLang('/privacy', locale))}">${esc(m.privacyLink)}</a>.
+${esc(m.subscribeTerms)} <a href="${esc(withLang('/terms', locale))}">${esc(m.termsLink)}</a>.</p>`;
 }
 
 export function chooseFeedPage(p: Page, candidates: DiscoveredFeed[]): string {
@@ -377,6 +489,8 @@ export interface AccountExtras {
   result: string | null;
   digest?: AccountDigest;
   mailStyle?: MailStyle;
+  /** Watch plan: the words that send an alert. */
+  alertWords?: string;
 }
 
 export function accountPage(
@@ -412,7 +526,23 @@ ${hidden('action', 'stop')}${hidden('subscription', s.id)}${langInput(p)}
 <button class="quiet" type="submit">${esc(m.accountStop)}</button></form></td>
 </tr>`).join('\n')}
 </tbody></table>`}
+${extras.watch ? `<h2>${esc(m.join.alertsHeading)}</h2>
+<form action="${esc(action)}" method="post">
+${hidden('action', 'alerts')}${langInput(p)}
+<p>${esc(m.join.alertsIntro(ALERTS_PER_DAY))}</p>
+<label for="alerts">${esc(m.join.alertsLabel)}</label>
+<input id="alerts" name="words" type="text" maxlength="${WORDS_MAX}" value="${esc(extras.alertWords)}">
+<button class="quiet" type="submit">${esc(m.join.alertsSave)}</button>
+</form>` : ''}
 ${subs.some((s) => s.status === 'active') ? watchSection(p, action, subs.filter((s) => s.status === 'active'), extras.watch, pauseState) : ''}
+<h2>${esc(m.join.moveHeading)}</h2>
+<p>${subs.length ? `<a href="${esc(`${action}/feeds.opml`)}">${esc(m.join.exportLink)}</a>. ` : ''}${esc(m.join.moveText)}</p>
+<form action="${esc(`${action}/import`)}" method="post" enctype="multipart/form-data">
+${langInput(p)}
+<label for="opml">${esc(m.join.importFile)}</label>
+<input id="opml" name="opml" type="file" accept=".opml,.xml,text/xml,application/xml,text/x-opml" required>
+<button class="quiet" type="submit">${esc(m.join.importButton)}</button>
+</form>
 <h2>${esc(m.accountDeleteHeading)}</h2>
 <form action="${esc(action)}" method="post">
 ${hidden('action', 'delete-all')}${langInput(p)}
@@ -514,19 +644,28 @@ export function buttonStyle(color: string): string {
   return `display:inline-flex;align-items:center;gap:.5em;padding:.6em 1.1em;border-radius:6px;background:${color};color:${light ? '#111111' : '#ffffff'};font:600 15px/1.2 system-ui,sans-serif;text-decoration:none`;
 }
 
-export function buttonCode(config: Config, feedUrl: string, opts: ButtonOptions): { link: string; linkHtml: string; buttonHtml: string } {
-  const link = `${config.baseUrl}/s?feed=${encodeURIComponent(feedUrl)}${opts.readers ? `&lang=${opts.readers}` : ''}`;
-  const label = messages(opts.readers ?? 'en').publishersLinkText;
+export function buttonCode(config: Config, feedUrl: string | string[], opts: ButtonOptions): { link: string; linkHtml: string; buttonHtml: string; formHtml: string } {
+  const feeds = Array.isArray(feedUrl) ? feedUrl : [feedUrl];
+  const link = `${config.baseUrl}/s?${feeds.map((f) => `feed=${encodeURIComponent(f)}`).join('&')}${opts.readers ? `&lang=${opts.readers}` : ''}`;
+  const rm = messages(opts.readers ?? 'en');
+  const label = rm.publishersLinkText;
   return {
     link,
     linkHtml: `<a href="${esc(link)}">${esc(label)}</a>`,
     buttonHtml: `<a href="${esc(link)}" style="${buttonStyle(opts.color)}">${ENVELOPE}${esc(label)}</a>`,
+    // No style of ours: it takes the look of the page it is on.
+    formHtml: `<form action="${esc(config.baseUrl)}/s" method="post">
+${feeds.map((f) => `<input type="hidden" name="feed" value="${esc(f)}">`).join('\n')}${opts.readers ? `\n<input type="hidden" name="lang" value="${opts.readers}">` : ''}
+<label>${esc(rm.emailLabel)} <input type="email" name="email" autocomplete="email" required></label>
+<button type="submit">${esc(label)}</button>
+<a href="${esc(config.baseUrl)}/privacy${opts.readers ? `?lang=${opts.readers}` : ''}">${esc(rm.join.formPrivacy)}</a>
+</form>`,
   };
 }
 
-export function publishersPage(p: Page, feedUrl: string | null, error?: string, button: ButtonOptions = { readers: null, color: DEFAULT_BUTTON_COLOR }): string {
+export function publishersPage(p: Page, feedUrls: string[], error?: string, button: ButtonOptions = { readers: null, color: DEFAULT_BUTTON_COLOR }): string {
   const { m, config } = p;
-  const code = feedUrl ? buttonCode(config, feedUrl, { ...button, readers: button.readers ?? null }) : null;
+  const code = feedUrls.length ? buttonCode(config, feedUrls, { ...button, readers: button.readers ?? null }) : null;
   const readersOption = (value: string, label: string) => `<option value="${value}"${(button.readers ?? '') === value ? ' selected' : ''}>${esc(label)}</option>`;
   return layout(p, m.publishersTitle, `
 <h1>${esc(m.publishersHeading)}</h1>
@@ -534,7 +673,9 @@ export function publishersPage(p: Page, feedUrl: string | null, error?: string, 
 <form action="/publishers" method="get">
 ${langInput(p)}
 <label for="feed">${esc(m.publishersFeedLabel)}</label>
-<input id="feed" name="feed" type="url" required value="${esc(feedUrl)}">
+<input id="feed" name="feed" type="url" required value="${esc(feedUrls[0])}">
+<label for="more">${esc(m.join.othersLabel)}</label>
+<textarea id="more" name="more" rows="2">${esc(feedUrls.slice(1).join('\n'))}</textarea>
 <label for="readers">${esc(m.publishersReadersLabel)}</label>
 <select id="readers" name="readers">${readersOption('', m.publishersReadersAuto)}${LOCALES.map((l) => readersOption(l, messages(l).langName)).join('')}</select>
 <label for="color">${esc(m.publishersColorLabel)}</label>
@@ -547,6 +688,9 @@ ${code ? `<h2 id="button">${esc(m.publishersButtonHeading)}</h2>
 <textarea id="code-button" readonly rows="4">${esc(code.buttonHtml)}</textarea>
 <h2>${esc(m.publishersLinkHeading)}</h2>
 <textarea id="code-link" readonly rows="2" aria-label="${esc(m.publishersLinkHeading)}">${esc(code.linkHtml)}</textarea>
+<h2>${esc(m.join.formHeading)}</h2>
+<p>${esc(m.join.formText)}</p>
+<textarea id="code-form" readonly rows="6" aria-label="${esc(m.join.formHeading)}">${esc(code.formHtml)}</textarea>
 <p class="muted">${esc(m.publishersCopy)}</p>
 <p>${esc(m.publishersTry)} <a href="${esc(code.link)}">${esc(m.publishersLinkText)}</a></p>` : ''}
 <h2>${esc(m.publishersTipsHeading)}</h2>

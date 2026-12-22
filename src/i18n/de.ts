@@ -165,7 +165,7 @@ export const de: Messages = {
   watchPlanName: 'Watch',
   accountPlan: (plan) => `Tarif ${plan}`,
   accountWatchHeading: 'Filter und Pausen',
-  accountWatchHint: (plan) => `Mit dem Tarif ${plan}: Stichwortfilter für jeden Feed und Pausen.`,
+  accountWatchHint: (plan) => `Mit dem Tarif ${plan}: Sofortmeldungen zu Wörtern Ihrer Wahl, Stichwortfilter für jeden Feed und Pausen.`,
   accountWatchIntro: 'Erhalten Sie für jeden Feed nur die Beiträge, die eines der einzuschließenden Wörter und keines der auszuschließenden Wörter enthalten. Trennen Sie Wörter oder Wendungen mit Kommas; Groß- und Kleinschreibung sowie Akzente spielen keine Rolle.',
   accountIncludeLabel: 'Nur Beiträge mit einem dieser Wörter',
   accountExcludeLabel: 'Nie Beiträge mit diesen Wörtern',
@@ -564,6 +564,75 @@ Wenn Sie nichts angefordert haben, ignorieren Sie diese E-Mail.
 
 --
 ${p.service} — ${p.baseUrl}`,
+  },
+  // Mehrere Feeds auf einmal, OPML, Hinweise, Teilen
+  join: {
+    manyTitle: 'Mehreren Feeds folgen',
+    manyHeading: (n) => `Diesen ${n} Feeds per E-Mail folgen`,
+    manyIntro: 'Eine Adresse, eine Bestätigung. Entfernen Sie das Häkchen bei allem, was Sie nicht möchten.',
+    manyLegend: 'Feeds',
+    manyUnavailable: 'derzeit nicht lesbar',
+    manyNone: 'Keiner dieser Feeds ist derzeit lesbar.',
+    confirmManyText: (n, cadence) => `Sie erhalten die neuen Beiträge von ${n === 1 ? 'diesem Feed' : `diesen ${n} Feeds`}: ${cadence}.`,
+    confirmedManyText: (n) => `Sie erhalten die nächsten Beiträge von ${n === 1 ? 'diesem Feed' : `diesen ${n} Feeds`}. Jede E-Mail enthält einen Link zum Abbestellen mit einem Klick.`,
+    confirmSubject: (n) => `Bestätigen Sie Ihr Abonnement von ${n === 1 ? '1 Feed' : `${n} Feeds`}`,
+    confirmBody: (p) => `Guten Tag,
+
+jemand (vermutlich Sie) hat darum gebeten, die neuen Beiträge dieser Feeds per E-Mail zu erhalten:
+
+${p.feeds}
+${p.failed ? `\nDiese waren nicht lesbar und bleiben außen vor:\n\n${p.failed}\n` : ''}
+Häufigkeit: ${p.cadence}, in einer einzigen E-Mail.
+
+Um alle zu bestätigen, öffnen Sie diesen Link und klicken Sie auf „Bestätigen“:
+
+  ${p.link}
+
+Wenn Sie nichts angefordert haben, tun Sie nichts: Sie erhalten keine weitere E-Mail,
+und Ihre Adresse wird in ${p.days === 1 ? '1 Tag' : `${p.days} Tagen`} gelöscht.
+
+--
+${p.service} — ${p.baseUrl}
+Kontakt: ${p.contact}`,
+    importTitle: 'Ihre Feeds importieren',
+    importIntro: 'Ihr Feedreader kann seine Abonnements als OPML-Datei exportieren (suchen Sie in den Einstellungen nach „Exportieren“). Geben Sie diese Datei hier an: Alle Feeds darin erreichen Sie in einer einzigen E-Mail.',
+    importFile: 'OPML-Datei',
+    importButton: 'Importieren',
+    importInvalid: 'Diese Datei ist keine OPML-Datei oder enthält keinen Feed.',
+    importDone: (p) => `${p.added === 1 ? '1 Feed hinzugefügt' : `${p.added} Feeds hinzugefügt`}${p.already ? `, ${p.already} bereits abonniert` : ''}.`,
+    importOver: (n, max) => `${n === 1 ? '1 Feed blieb' : `${n} Feeds blieben`} außen vor: Eine Adresse kann ${max} Feeds folgen.`,
+    importFailed: 'Diese waren nicht lesbar:',
+    importRunning: 'Die Feeds werden gelesen, das dauert einige Minuten. Sie erscheinen dann unter „Meine Abonnements“.',
+    moveHeading: 'Ihre Feeds, anderswo',
+    exportLink: 'Meine Feeds herunterladen (OPML)',
+    moveText: 'Eine OPML-Datei funktioniert in jedem Feedreader.',
+    alertsHeading: 'Sofortmeldungen',
+    alertsIntro: (max) => `Ein Beitrag mit einem dieser Wörter, in einem beliebigen Ihrer Feeds, wird Ihnen sofort geschickt, statt auf die Zusammenfassung zu warten. Höchstens ${max} Meldungen am Tag.`,
+    alertsLabel: 'Wörter oder Wendungen, durch Kommas getrennt',
+    alertsSave: 'Sofortmeldungen speichern',
+    alertHeading: (words) => `Neu: ${words}`,
+    alertSubject: (words, title) => `Meldung (${words}): ${title}`,
+    alertWhy: 'Sie erhalten diese Meldung, weil Sie sofort erfahren möchten, wenn diese Wörter in Ihren Feeds vorkommen. Diese Beiträge werden in Ihrer Zusammenfassung nicht wiederholt.',
+    alertStop: 'Sofortmeldungen beenden',
+    alertStopText: 'Sofortmeldungen beenden? Ihre Zusammenfassung läuft weiter.',
+    alertStopped: 'Die Sofortmeldungen sind beendet. Ihre Zusammenfassung läuft weiter.',
+    formHeading: 'Oder ein Formular',
+    formText: 'Ihre Leser geben ihre Adresse auf Ihrer Website ein. Sie geht direkt an uns, nicht über Ihre Website, und wird per E-Mail bestätigt. Das Formular übernimmt das Aussehen Ihrer Seite.',
+    othersLabel: 'Weitere Feeds für denselben Link, einer pro Zeile (optional)',
+    formPrivacy: 'Was wir mit Ihrer Adresse tun',
+    shareTitle: 'Jeder Website mit einem Handgriff folgen',
+    shareIntro: (service) => `Auf jeder Webseite genügt ein Handgriff: ${service} findet die Feeds der Seite, und Sie wählen aus.`,
+    shareBookmarkHeading: 'Am Computer: ein Lesezeichen',
+    shareBookmarkText: 'Ziehen Sie diesen Link in Ihre Lesezeichenleiste. Klicken Sie auf einer Seite, die Ihnen gefällt, darauf.',
+    shareBookmarkLabel: (service) => `Mit ${service} folgen`,
+    sharePhoneHeading: 'Am Android-Telefon: das Menü „Teilen“',
+    sharePhoneSteps: (service) => [
+      'Öffnen Sie diese Website in Chrome.',
+      'Wählen Sie im Menü „Zum Startbildschirm hinzufügen“, dann „Installieren“.',
+      `Wählen Sie auf einer Seite oder in einer anderen App „Teilen“, dann ${service}.`,
+    ],
+    shareNote: 'Auf dem iPhone können Websites nicht im Menü „Teilen“ erscheinen: Kopieren Sie die Adresse der Seite und fügen Sie sie hier ein.',
+    shareNothing: 'Das Geteilte enthält keine Webadresse.',
   },
   // Made-up feeds for the example emails (src/web/preview.ts)
   mailSample: [

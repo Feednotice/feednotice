@@ -7,6 +7,7 @@ import { stmt, type Db } from './db.ts';
 export type StatKey =
   | 'mail.sent' // every email handed to the MTA
   | 'mail.updates' // emails carrying feed entries (one per entry, digest or burst)
+  | 'mail.alerts' // keyword alerts
   | 'mail.failed' // refused at submission
   | 'mail.deferred' // rounds stopped by the sending cap
   | 'bounce.hard'

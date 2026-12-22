@@ -4,11 +4,11 @@ Tags: email, subscribe, rss, feed, newsletter
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.1.0
 License: AGPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/agpl-3.0.html
 
-Let readers follow your site by email through a FeedNotice-based service. A link or a button, with no script and no form, and nothing collected on your site.
+Let readers follow your site by email through a FeedNotice-based service. A link, a button or a form, with no script, and nothing collected on your site.
 
 == Description ==
 
@@ -27,7 +27,7 @@ The plugin adds no script, no stylesheet, no cookie and no form to your site. Re
 `[feednotice_subscribe]` uses the settings. Attributes:
 
 * `feed`: `posts`, `comments`, `current` (the category, tag or author page being shown) or a feed address
-* `style`: `link` or `button`
+* `style`: `link`, `button` or `form` (an email field in your theme's look; the address goes straight to the service)
 * `text`: the link's text
 * `color`: the button's colour, e.g. `#1d4ed8`
 
@@ -56,6 +56,9 @@ No. It adds one link to the page, with no script and no request to another site.
 Choose "Another feed" in the settings, or give the address in the shortcode: `[feednotice_subscribe feed="https://example.org/news/feed/"]`.
 
 == Changelog ==
+
+= 1.1.0 =
+* A form, for readers to type their address without leaving the page.
 
 = 1.0.0 =
 * First version: link or button, after each post, widget, shortcode, readers' language.

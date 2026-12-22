@@ -6,10 +6,10 @@
 
 import type { Ctx } from './context.ts';
 import { stmt, transaction } from './db.ts';
-import { MailError } from './mail/mailer.ts';
+import { MailError, type OutgoingMail } from './mail/mailer.ts';
 import { canSendBulk, sendCounted } from './mail/quota.ts';
 import type { MailBranding } from './mail/design.ts';
-import { renderDigestMail, renderMergedDigestMail, type DigestNotice } from './mail/render.ts';
+import { renderDigestMail, renderMergedDigestMail, type DigestNotice, type MailSection } from './mail/render.ts';
 import type { Cadence, EntryRow, FeedRow, SubscriberRow } from './model.ts';
 import { feedBranding } from './publishers.ts';
 import { DAY } from './ratelimit.ts';
@@ -32,7 +32,7 @@ const TRIAL_NOTICE = 7 * DAY;
 // the confirmation). What is published between the request and the click is sent after the
 // click, whether or not the feed was already followed; nothing leaves before the click.
 
-interface Owed {
+export interface Owed {
   subscription_id: number;
   subscriber_id: number;
   feed_id: number;
@@ -150,7 +150,12 @@ export async function sendDigests(ctx: Ctx): Promise<SendReport> {
           return { ...report, deferred: true };
         }
         const kind = LONGEST.find((c) => due.some((d) => d.cadence === c)) as Cadence;
-        ok = await deliver(ctx, u, rows, kind, notice(ctx, u, now), lookOf);
+        ok = await deliver(ctx, u, rows, lookOf, (sections) => {
+          const extra = notice(ctx, u, now);
+          return sections.length === 1
+            ? renderDigestMail(config, u.locale, sections[0].feed, sections[0].entries, u.email, sections[0].subscriptionId, kind, extra, { style: u.mail_style, branding: sections[0].branding })
+            : renderMergedDigestMail(config, u.locale, sections, u.email, u.id, kind, extra, u.mail_style);
+        });
         report.mails += ok ? 1 : 0;
         report.entries += ok ? rows.length : 0;
         report.failures += ok ? 0 : 1;
@@ -175,8 +180,8 @@ function notice(ctx: Ctx, u: SubscriberRow, now: number): DigestNotice | null {
 }
 
 /** Sends one email for `rows` (one reader; one or several subscriptions). */
-async function deliver(ctx: Ctx, u: SubscriberRow, rows: Owed[], kind: Cadence, extra: DigestNotice | null, lookOf: (feed: FeedRow) => MailBranding | null): Promise<boolean> {
-  const { db, config } = ctx;
+export async function deliver(ctx: Ctx, u: SubscriberRow, rows: Owed[], lookOf: (feed: FeedRow) => MailBranding | null, build: (sections: MailSection[]) => OutgoingMail): Promise<boolean> {
+  const { db } = ctx;
   const now = ctx.now();
   const feedOf = new Map<number, FeedRow>();
   for (const r of rows) {
@@ -196,9 +201,7 @@ async function deliver(ctx: Ctx, u: SubscriberRow, rows: Owed[], kind: Cadence, 
     const feed = feedOf.get(own[0].feed_id) as FeedRow;
     return { subscriptionId: id, feed, entries: own.map(entryOf), branding: lookOf(feed) };
   });
-  const mail = sections.length === 1
-    ? renderDigestMail(config, u.locale, sections[0].feed, sections[0].entries, u.email, sections[0].subscriptionId, kind, extra, { style: u.mail_style, branding: sections[0].branding })
-    : renderMergedDigestMail(config, u.locale, sections, u.email, u.id, kind, extra, u.mail_style);
+  const mail = build(sections);
   try {
     await sendCounted(ctx, mail);
   } catch (e) {

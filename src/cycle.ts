@@ -3,6 +3,7 @@
 // (the server's scheduler plus a manual `poll`, or several app containers later).
 
 import { randomUUID } from 'node:crypto';
+import { sendAlerts } from './alerts.ts';
 import type { Ctx } from './context.ts';
 import { acquireLock, releaseLock } from './db.ts';
 import { sendDeadFeedNotices } from './deadfeeds.ts';
@@ -28,6 +29,11 @@ export async function runCycle(ctx: Ctx): Promise<boolean> {
     const polled = await pollDueFeeds(ctx);
     const fresh = polled.filter((p) => p.status === 'new');
     if (polled.length) ctx.log(`read: ${polled.length} feed(s), ${fresh.reduce((n, p) => n + p.newEntries, 0)} new entry(ies)`);
+    const alerts = await sendAlerts(ctx).catch((e: Error) => {
+      ctx.log(`alerts failed: ${e.message}`);
+      return 0;
+    });
+    if (alerts) ctx.log(`sent: ${alerts} keyword alert(s)`);
     const dig = await sendDigests(ctx);
     if (dig.mails || dig.failures) ctx.log(`sent: ${dig.mails} digest(s), ${dig.failures} failure(s)`);
     const dead = dig.deferred ? { sent: 0, deferred: true } : await sendDeadFeedNotices(ctx);

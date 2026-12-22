@@ -3,7 +3,7 @@
  * Plugin Name:       Subscribe by Email (FeedNotice)
  * Plugin URI:        https://github.com/Feednotice/feednotice/tree/main/integrations/wordpress
  * Description:       Lets readers follow your site by email through a FeedNotice-based service: a link or a button after your posts, in a widget or with a shortcode. No script, no form, no data on your site.
- * Version:           1.0.0
+ * Version:           1.1.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * License:           AGPL-3.0-or-later
@@ -24,7 +24,7 @@ function feednotice_subscribe_options() {
 		'feed'        => 'posts',   // posts | comments | custom
 		'custom_feed' => '',
 		'text'        => '',        // empty: the default text in the site's language
-		'style'       => 'link',    // link | button
+		'style'       => 'link',    // link | button | form
 		'color'       => '#1d4ed8',
 		'auto_insert' => 0,         // 1: after each post
 		'lang'        => 'auto',    // auto (the site's language) | none | en, fr, de, es…
@@ -103,18 +103,21 @@ function feednotice_subscribe_text_color($hex) {
 }
 
 /**
- * The link or button. $args: feed, text, style (link|button), color. Empty when no service is set.
+ * The link or button. $args: feed, text, style (link|button|form), color. Empty when no service is set.
  */
 function feednotice_subscribe_html($args = array()) {
 	$o     = feednotice_subscribe_options();
 	$feed  = isset($args['feed']) && '' !== $args['feed'] ? $args['feed'] : $o['feed'];
 	$text  = isset($args['text']) && '' !== $args['text'] ? $args['text'] : ($o['text'] ? $o['text'] : feednotice_subscribe_default_text());
-	$style = isset($args['style']) && in_array($args['style'], array('link', 'button'), true) ? $args['style'] : $o['style'];
+	$style = isset($args['style']) && in_array($args['style'], array('link', 'button', 'form'), true) ? $args['style'] : $o['style'];
 	$color = isset($args['color']) && sanitize_hex_color($args['color']) ? sanitize_hex_color($args['color']) : $o['color'];
 
 	$href = feednotice_subscribe_url(feednotice_subscribe_feed_url($feed, $o), $o);
 	if ('' === $href) {
 		return '';
+	}
+	if ('form' === $style) {
+		return feednotice_subscribe_form(feednotice_subscribe_feed_url($feed, $o), $text, $o);
 	}
 	if ('button' !== $style) {
 		return '<a class="feednotice-subscribe" href="' . esc_url($href) . '">' . esc_html($text) . '</a>';
@@ -123,6 +126,28 @@ function feednotice_subscribe_html($args = array()) {
 		. ';color:' . feednotice_subscribe_text_color($color) . ';font:600 15px/1.2 system-ui,sans-serif;text-decoration:none';
 	$icon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>';
 	return '<a class="feednotice-subscribe feednotice-subscribe-button" href="' . esc_url($href) . '" style="' . esc_attr($css) . '">' . $icon . esc_html($text) . '</a>';
+}
+
+/** A form in the theme's look: the address goes straight to the service, which asks for confirmation by email. */
+function feednotice_subscribe_form($feed_url, $text, $options) {
+	$service = rtrim((string) $options['service_url'], '/');
+	$lang    = 'auto' === $options['lang'] ? substr(get_locale(), 0, 2) : $options['lang'];
+	$labels  = array(
+		'en' => array('Your email address', 'What happens to your address'),
+		'fr' => array('Votre adresse électronique', 'Ce que devient votre adresse'),
+		'de' => array('Ihre E-Mail-Adresse', 'Was mit Ihrer Adresse geschieht'),
+		'es' => array('Su dirección de correo', 'Qué se hace con su dirección'),
+	);
+	$site = substr(get_locale(), 0, 2);
+	$l    = isset($labels[$site]) ? $labels[$site] : $labels['en'];
+	$html = '<form class="feednotice-subscribe-form" action="' . esc_url($service . '/s') . '" method="post">'
+		. '<input type="hidden" name="feed" value="' . esc_attr($feed_url) . '">';
+	if ('none' !== $lang && preg_match('/^[a-z]{2}$/', $lang)) {
+		$html .= '<input type="hidden" name="lang" value="' . esc_attr($lang) . '">';
+	}
+	return $html . '<label>' . esc_html($l[0]) . ' <input type="email" name="email" autocomplete="email" required></label> '
+		. '<button type="submit">' . esc_html($text) . '</button> '
+		. '<a href="' . esc_url($service . '/privacy') . '">' . esc_html($l[1]) . '</a></form>';
 }
 
 /* ---- Shortcode: [feednotice_subscribe feed="current" style="button" text="…" color="#…"] ---- */
@@ -141,7 +166,7 @@ function feednotice_subscribe_after_post($content) {
 		return $content;
 	}
 	$html = feednotice_subscribe_html();
-	return '' === $html ? $content : $content . "\n" . '<p class="feednotice-subscribe-after">' . $html . '</p>';
+	return '' === $html ? $content : $content . "\n" . '<div class="feednotice-subscribe-after">' . $html . '</div>';
 }
 add_filter('the_content', 'feednotice_subscribe_after_post', 20);
 
@@ -167,7 +192,7 @@ class FeedNotice_Subscribe_Widget extends WP_Widget {
 		if (!empty($instance['title'])) {
 			echo $args['before_title'] . esc_html(apply_filters('widget_title', $instance['title'], $instance, $this->id_base)) . $args['after_title']; // phpcs:ignore WordPress.Security.EscapeOutput
 		}
-		echo '<p>' . $html . '</p>';   // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in feednotice_subscribe_html()
+		echo '<div>' . $html . '</div>';   // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in feednotice_subscribe_html()
 		echo $args['after_widget'];    // phpcs:ignore WordPress.Security.EscapeOutput
 	}
 
@@ -186,6 +211,7 @@ class FeedNotice_Subscribe_Widget extends WP_Widget {
 			<option value=""<?php selected($style, ''); ?>><?php esc_html_e('As in the settings', 'feednotice-subscribe'); ?></option>
 			<option value="link"<?php selected($style, 'link'); ?>><?php esc_html_e('Link', 'feednotice-subscribe'); ?></option>
 			<option value="button"<?php selected($style, 'button'); ?>><?php esc_html_e('Button', 'feednotice-subscribe'); ?></option>
+			<option value="form"<?php selected($style, 'form'); ?>><?php esc_html_e('Form', 'feednotice-subscribe'); ?></option>
 		</select></p>
 		<p><input type="checkbox" id="<?php echo esc_attr($this->get_field_id('current')); ?>" name="<?php echo esc_attr($this->get_field_name('current')); ?>" value="1"<?php checked($current); ?>>
 		<label for="<?php echo esc_attr($this->get_field_id('current')); ?>"><?php esc_html_e('On a category, tag or author page, follow that page\'s feed', 'feednotice-subscribe'); ?></label></p>
@@ -197,7 +223,7 @@ class FeedNotice_Subscribe_Widget extends WP_Widget {
 		return array(
 			'title'   => sanitize_text_field(isset($new['title']) ? $new['title'] : ''),
 			'text'    => sanitize_text_field(isset($new['text']) ? $new['text'] : ''),
-			'style'   => isset($new['style']) && in_array($new['style'], array('link', 'button'), true) ? $new['style'] : '',
+			'style'   => isset($new['style']) && in_array($new['style'], array('link', 'button', 'form'), true) ? $new['style'] : '',
 			'current' => empty($new['current']) ? 0 : 1,
 		);
 	}
@@ -219,7 +245,7 @@ function feednotice_subscribe_sanitize($in) {
 	$out['feed']        = isset($in['feed']) && in_array($in['feed'], array('posts', 'comments', 'custom'), true) ? $in['feed'] : 'posts';
 	$out['custom_feed'] = isset($in['custom_feed']) ? esc_url_raw(trim($in['custom_feed']), array('https', 'http')) : '';
 	$out['text']        = isset($in['text']) ? sanitize_text_field($in['text']) : '';
-	$out['style']       = isset($in['style']) && 'button' === $in['style'] ? 'button' : 'link';
+	$out['style']       = isset($in['style']) && in_array($in['style'], array('button', 'form'), true) ? $in['style'] : 'link';
 	$color              = isset($in['color']) ? sanitize_hex_color($in['color']) : '';
 	$out['color']       = $color && 7 === strlen($color) ? $color : '#1d4ed8';
 	$out['auto_insert'] = empty($in['auto_insert']) ? 0 : 1;
@@ -268,6 +294,7 @@ function feednotice_subscribe_settings_page() {
 	<tr><th scope="row"><?php esc_html_e('Look', 'feednotice-subscribe'); ?></th>
 		<td><fieldset>
 		<label><input type="radio" name="<?php echo esc_attr($name); ?>[style]" value="link"<?php checked($o['style'], 'link'); ?>> <?php esc_html_e('A link, styled by your theme', 'feednotice-subscribe'); ?></label><br>
+		<label><input type="radio" name="<?php echo esc_attr($name); ?>[style]" value="form"<?php checked($o['style'], 'form'); ?>> <?php esc_html_e('A form: readers type their address on your site', 'feednotice-subscribe'); ?></label><br>
 		<label><input type="radio" name="<?php echo esc_attr($name); ?>[style]" value="button"<?php checked($o['style'], 'button'); ?>> <?php esc_html_e('A button in this colour:', 'feednotice-subscribe'); ?></label>
 		<input type="color" name="<?php echo esc_attr($name); ?>[color]" value="<?php echo esc_attr($o['color']); ?>" aria-label="<?php esc_attr_e('Button colour', 'feednotice-subscribe'); ?>">
 		</fieldset></td></tr>
@@ -287,7 +314,7 @@ function feednotice_subscribe_settings_page() {
 	</form>
 	<h2><?php esc_html_e('Elsewhere on your site', 'feednotice-subscribe'); ?></h2>
 	<p><?php esc_html_e('Widget: Appearance → Widgets, "Subscribe by email". Shortcode, in any post, page or Shortcode block:', 'feednotice-subscribe'); ?></p>
-	<p><code>[feednotice_subscribe]</code> · <code>[feednotice_subscribe style="button"]</code> · <code>[feednotice_subscribe feed="current"]</code> · <code>[feednotice_subscribe feed="https://example.org/feed/" text="…"]</code></p>
+	<p><code>[feednotice_subscribe]</code> · <code>[feednotice_subscribe style="button"]</code> · <code>[feednotice_subscribe style="form"]</code> · <code>[feednotice_subscribe feed="current"]</code> · <code>[feednotice_subscribe feed="https://example.org/feed/" text="…"]</code></p>
 	<?php if ('' !== $preview) : ?>
 	<h2><?php esc_html_e('Preview', 'feednotice-subscribe'); ?></h2>
 	<p><?php echo $preview; // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in feednotice_subscribe_html() ?></p>

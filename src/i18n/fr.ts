@@ -160,7 +160,7 @@ export const fr: Messages = {
   watchPlanName: 'Veille',
   accountPlan: (plan) => `Offre ${plan}`,
   accountWatchHeading: 'Filtres et pauses',
-  accountWatchHint: (plan) => `Avec l'offre ${plan} : des filtres par mots-clés pour chaque flux, et des pauses.`,
+  accountWatchHint: (plan) => `Avec l'offre ${plan} : des alertes immédiates sur les mots de votre choix, des filtres par mots-clés pour chaque flux, et des pauses.`,
   accountWatchIntro: "Pour chaque flux, ne recevez que les publications qui contiennent l'un des mots à inclure, et aucun des mots à exclure. Séparez les mots ou expressions par des virgules ; majuscules et accents ne comptent pas.",
   accountIncludeLabel: "Seulement les publications avec l'un de ces mots",
   accountExcludeLabel: 'Jamais les publications avec ces mots',
@@ -559,6 +559,75 @@ Si vous n'avez rien demandé, ignorez ce courriel.
 
 --
 ${p.service} — ${p.baseUrl}`,
+  },
+  // Plusieurs flux à la fois, OPML, alertes, partage
+  join: {
+    manyTitle: 'Suivre plusieurs flux',
+    manyHeading: (n) => `Suivre ces ${n} flux par courriel`,
+    manyIntro: 'Une adresse, une confirmation. Décochez ce que vous ne voulez pas.',
+    manyLegend: 'Flux',
+    manyUnavailable: 'illisible pour le moment',
+    manyNone: "Aucun de ces flux n'est lisible pour le moment.",
+    confirmManyText: (n, cadence) => `Vous allez recevoir les nouveautés de ${n === 1 ? 'ce flux' : `ces ${n} flux`} : ${cadence}.`,
+    confirmedManyText: (n) => `Vous recevrez les prochaines nouveautés de ${n === 1 ? 'ce flux' : `ces ${n} flux`}. Chaque courriel contient un lien de désabonnement en un clic.`,
+    confirmSubject: (n) => `Confirmez votre abonnement à ${n} flux`,
+    confirmBody: (p) => `Bonjour,
+
+Quelqu'un — vous, sans doute — a demandé à recevoir par courriel les nouveautés de :
+
+${p.feeds}
+${p.failed ? `\nCeux-ci sont illisibles et sont laissés de côté :\n\n${p.failed}\n` : ''}
+Rythme : ${p.cadence}, en un seul courriel.
+
+Pour tout confirmer, ouvrez ce lien puis cliquez sur « Confirmer » :
+
+  ${p.link}
+
+Si vous n'avez rien demandé, ne faites rien : aucun autre courriel ne vous sera envoyé,
+et votre adresse sera effacée dans ${p.days} jours.
+
+--
+${p.service} — ${p.baseUrl}
+Contact : ${p.contact}`,
+    importTitle: 'Importer vos flux',
+    importIntro: 'Votre lecteur de flux sait exporter ses abonnements dans un fichier OPML (cherchez « Exporter » dans ses réglages). Donnez ce fichier ici : tous ses flux vous parviendront dans un seul courriel.',
+    importFile: 'Fichier OPML',
+    importButton: 'Importer',
+    importInvalid: "Ce fichier n'est pas un fichier OPML, ou il ne contient aucun flux.",
+    importDone: (p) => `${p.added <= 1 ? `${p.added} flux ajouté` : `${p.added} flux ajoutés`}${p.already ? `, ${p.already} déjà suivi${p.already > 1 ? 's' : ''}` : ''}.`,
+    importOver: (n, max) => `${n} flux laissé${n > 1 ? 's' : ''} de côté : une adresse peut suivre ${max} flux.`,
+    importFailed: "Ceux-ci n'ont pas pu être lus :",
+    importRunning: 'La lecture des flux est en cours et prend quelques minutes. Ils apparaîtront dans « Mes abonnements ».',
+    moveHeading: 'Vos flux, ailleurs',
+    exportLink: 'Télécharger mes flux (OPML)',
+    moveText: 'Un fichier OPML fonctionne dans tous les lecteurs de flux.',
+    alertsHeading: 'Alertes',
+    alertsIntro: (max) => `Un article qui contient l'un de ces mots, dans n'importe lequel de vos flux, vous est envoyé aussitôt, sans attendre votre récapitulatif. Au plus ${max} alertes par jour.`,
+    alertsLabel: 'Mots ou expressions, séparés par des virgules',
+    alertsSave: 'Enregistrer les alertes',
+    alertHeading: (words) => `Nouveau : ${words}`,
+    alertSubject: (words, title) => `Alerte (${words}) : ${title}`,
+    alertWhy: "Vous recevez cette alerte parce que vous avez demandé à être prévenu dès que ces mots apparaissent dans vos flux. Ces articles ne seront pas répétés dans votre récapitulatif.",
+    alertStop: 'Arrêter les alertes',
+    alertStopText: 'Arrêter les alertes ? Votre récapitulatif continue.',
+    alertStopped: 'Les alertes sont arrêtées. Votre récapitulatif continue.',
+    formHeading: 'Ou un formulaire',
+    formText: "Vos lecteurs saisissent leur adresse sur votre site. Elle nous parvient directement, sans passer par votre site, et ils confirment par courriel. Le formulaire prend l'aspect de votre page.",
+    othersLabel: "D'autres flux pour le même lien, un par ligne (facultatif)",
+    formPrivacy: 'Ce que nous faisons de votre adresse',
+    shareTitle: "Suivre n'importe quel site d'un geste",
+    shareIntro: (service) => `Sur n'importe quelle page web, un geste suffit : ${service} trouve les flux de la page et vous choisissez.`,
+    shareBookmarkHeading: 'Sur un ordinateur : un favori',
+    shareBookmarkText: 'Glissez ce lien dans votre barre de favoris. Sur une page qui vous plaît, cliquez dessus.',
+    shareBookmarkLabel: (service) => `Suivre avec ${service}`,
+    sharePhoneHeading: 'Sur un téléphone Android : le menu Partager',
+    sharePhoneSteps: (service) => [
+      'Ouvrez ce site dans Chrome.',
+      "Dans le menu, choisissez « Ajouter à l'écran d'accueil », puis « Installer ».",
+      `Sur une page qui vous plaît, ou dans une autre application, choisissez « Partager », puis ${service}.`,
+    ],
+    shareNote: "Sur un iPhone, un site ne peut pas apparaître dans le menu Partager : copiez l'adresse de la page et collez-la ici.",
+    shareNothing: "Ce qui a été partagé ne contient pas d'adresse web.",
   },
   // Made-up feeds for the example emails (src/web/preview.ts)
   mailSample: [

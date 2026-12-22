@@ -22,7 +22,7 @@ describe('migrations', () => {
       v1.exec('ALTER TABLE subscriptions DROP COLUMN include_words; ALTER TABLE subscriptions DROP COLUMN exclude_words; ALTER TABLE subscriptions DROP COLUMN paused_from; ALTER TABLE subscriptions DROP COLUMN paused_until;');
       v1.exec('DROP INDEX entry_keys_entry; DROP INDEX deliveries_entry; DROP INDEX deliveries_updated; DROP INDEX deliveries_failed; DROP INDEX entries_seen;');
       v1.exec('ALTER TABLE feeds DROP COLUMN self_url; ALTER TABLE feeds DROP COLUMN websub_expires_at; ALTER TABLE feeds DROP COLUMN websub_requested_at;');
-      v1.exec('DROP INDEX subscribers_next; ALTER TABLE feeds DROP COLUMN sponsored; ALTER TABLE feeds DROP COLUMN served_host; ALTER TABLE subscribers DROP COLUMN mail_style;');
+      v1.exec('DROP INDEX subscribers_next; ALTER TABLE feeds DROP COLUMN sponsored; ALTER TABLE feeds DROP COLUMN served_host; ALTER TABLE subscribers DROP COLUMN mail_style; DROP INDEX subscriptions_request; ALTER TABLE subscriptions DROP COLUMN request_id; ALTER TABLE subscribers DROP COLUMN alert_words; DROP TABLE subscription_requests;');
       v1.exec('ALTER TABLE subscribers DROP COLUMN cadence; ALTER TABLE subscribers DROP COLUMN digest_hour; ALTER TABLE subscribers DROP COLUMN digest_weekday; ALTER TABLE subscribers DROP COLUMN next_digest_at;');
       v1.prepare("INSERT INTO feeds (url, title, created_at) VALUES ('https://x.example/feed', 'X', 0)").run();
       v1.prepare("INSERT INTO feeds (url, title, created_at) VALUES ('https://y.example/feed', 'Y', 0)").run();

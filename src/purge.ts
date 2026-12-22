@@ -30,6 +30,8 @@ export function purge(ctx: Ctx): PurgeReport {
     const subscribers = db.prepare('DELETE FROM subscribers WHERE NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.subscriber_id = subscribers.id)').run();
     // Feeds nobody follows any more: forgotten, with their entries.
     const feeds = db.prepare('DELETE FROM feeds WHERE NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.feed_id = feeds.id)').run();
+    // Requests for several feeds, past the life of their confirmation link.
+    db.prepare('DELETE FROM subscription_requests WHERE created_at < ?').run(now - config.pendingTtlDays * DAY);
     // Delivery records no longer needed (beyond the sending horizon, see delivery.ts).
     db.prepare('DELETE FROM deliveries WHERE updated_at < ?').run(now - 30 * DAY);
     db.prepare('DELETE FROM rate_limits WHERE window_start < ?').run(now - 2 * DAY);

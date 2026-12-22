@@ -168,7 +168,7 @@ export const es: Messages = {
   accountPlan: (plan) => `Plan ${plan}`,
   accountWatchHeading: 'Filtros y pausas',
   accountWatchIntro: 'Para cada fuente, reciba solo las publicaciones que contengan una de las palabras a incluir y ninguna de las palabras a excluir. Separe las palabras o expresiones con comas; las mayúsculas y los acentos no cuentan.',
-  accountWatchHint: (plan) => `Con el plan ${plan}: filtros por palabras clave para cada fuente, y pausas.`,
+  accountWatchHint: (plan) => `Con el plan ${plan}: alertas inmediatas sobre las palabras que elija, filtros por palabras clave para cada fuente, y pausas.`,
   accountIncludeLabel: 'Solo publicaciones con una de estas palabras',
   accountExcludeLabel: 'Nunca publicaciones con estas palabras',
   accountFiltersSave: 'Guardar los filtros',
@@ -566,6 +566,75 @@ Si no ha solicitado nada, ignore este correo.
 
 --
 ${p.service} — ${p.baseUrl}`,
+  },
+  // Varias fuentes a la vez, OPML, alertas, compartir
+  join: {
+    manyTitle: 'Seguir varias fuentes',
+    manyHeading: (n) => `Seguir estas ${n} fuentes por correo`,
+    manyIntro: 'Una dirección, una confirmación. Desmarque lo que no desee.',
+    manyLegend: 'Fuentes',
+    manyUnavailable: 'no se puede leer por ahora',
+    manyNone: 'Ninguna de estas fuentes se puede leer por ahora.',
+    confirmManyText: (n, cadence) => `Recibirá las novedades de ${n === 1 ? 'esta fuente' : `estas ${n} fuentes`}: ${cadence}.`,
+    confirmedManyText: (n) => `Recibirá las próximas novedades de ${n === 1 ? 'esta fuente' : `estas ${n} fuentes`}. Cada correo contiene un enlace para darse de baja con un clic.`,
+    confirmSubject: (n) => `Confirme su suscripción a ${n === 1 ? '1 fuente' : `${n} fuentes`}`,
+    confirmBody: (p) => `Hola:
+
+Alguien (probablemente usted) ha solicitado recibir por correo electrónico las novedades de:
+
+${p.feeds}
+${p.failed ? `\nEstas no se pudieron leer y se dejan aparte:\n\n${p.failed}\n` : ''}
+Frecuencia: ${p.cadence}, en un solo correo.
+
+Para confirmarlas todas, abra este enlace y haga clic en "Confirmar":
+
+  ${p.link}
+
+Si no ha solicitado nada, no haga nada: no se le enviará ningún otro correo
+y su dirección se borrará dentro de ${p.days === 1 ? '1 día' : `${p.days} días`}.
+
+--
+${p.service} — ${p.baseUrl}
+Contacto: ${p.contact}`,
+    importTitle: 'Importar sus fuentes',
+    importIntro: 'Su lector de fuentes puede exportar sus suscripciones en un archivo OPML (busque "Exportar" en sus ajustes). Indique aquí ese archivo: todas sus fuentes le llegarán en un solo correo.',
+    importFile: 'Archivo OPML',
+    importButton: 'Importar',
+    importInvalid: 'Este archivo no es un archivo OPML o no contiene ninguna fuente.',
+    importDone: (p) => `${p.added === 1 ? '1 fuente añadida' : `${p.added} fuentes añadidas`}${p.already ? `, ${p.already} ya seguida${p.already > 1 ? 's' : ''}` : ''}.`,
+    importOver: (n, max) => `${n === 1 ? '1 fuente se ha dejado' : `${n} fuentes se han dejado`} aparte: una dirección puede seguir ${max} fuentes.`,
+    importFailed: 'Estas no se pudieron leer:',
+    importRunning: 'Se están leyendo las fuentes, lo que tarda unos minutos. Aparecerán en "Mis suscripciones".',
+    moveHeading: 'Sus fuentes, en otro lugar',
+    exportLink: 'Descargar mis fuentes (OPML)',
+    moveText: 'Un archivo OPML funciona en todos los lectores de fuentes.',
+    alertsHeading: 'Alertas',
+    alertsIntro: (max) => `Un artículo con una de estas palabras, en cualquiera de sus fuentes, se le envía enseguida, sin esperar a su resumen. Como máximo, ${max} alertas al día.`,
+    alertsLabel: 'Palabras o expresiones, separadas por comas',
+    alertsSave: 'Guardar las alertas',
+    alertHeading: (words) => `Nuevo: ${words}`,
+    alertSubject: (words, title) => `Alerta (${words}): ${title}`,
+    alertWhy: 'Recibe esta alerta porque pidió que se le avisara en cuanto estas palabras aparecieran en sus fuentes. Estos artículos no se repetirán en su resumen.',
+    alertStop: 'Detener las alertas',
+    alertStopText: '¿Detener las alertas? Su resumen continúa.',
+    alertStopped: 'Las alertas se han detenido. Su resumen continúa.',
+    formHeading: 'O un formulario',
+    formText: 'Sus lectores escriben su dirección en su sitio. Nos llega directamente, sin pasar por su sitio, y la confirman por correo. El formulario adopta el aspecto de su página.',
+    othersLabel: 'Más fuentes para el mismo enlace, una por línea (opcional)',
+    formPrivacy: 'Qué hacemos con su dirección',
+    shareTitle: 'Seguir cualquier sitio con un gesto',
+    shareIntro: (service) => `En cualquier página web basta un gesto: ${service} encuentra las fuentes de la página y usted elige.`,
+    shareBookmarkHeading: 'En un ordenador: un marcador',
+    shareBookmarkText: 'Arrastre este enlace a su barra de marcadores. En una página que le guste, haga clic en él.',
+    shareBookmarkLabel: (service) => `Seguir con ${service}`,
+    sharePhoneHeading: 'En un teléfono Android: el menú Compartir',
+    sharePhoneSteps: (service) => [
+      'Abra este sitio en Chrome.',
+      'En el menú, elija "Añadir a pantalla de inicio" y luego "Instalar".',
+      `En una página que le guste, o en otra aplicación, elija "Compartir" y luego ${service}.`,
+    ],
+    shareNote: 'En un iPhone, los sitios no pueden aparecer en el menú Compartir: copie la dirección de la página y péguela aquí.',
+    shareNothing: 'Lo que se ha compartido no contiene ninguna dirección web.',
   },
   // Made-up feeds for the example emails (src/web/preview.ts)
   mailSample: [

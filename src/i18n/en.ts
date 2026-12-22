@@ -198,7 +198,7 @@ export const en = {
   watchPlanName: 'Watch',
   accountPlan: (plan: string) => `${plan} plan`,
   accountWatchHeading: 'Filters and pauses',
-  accountWatchHint: (plan: string) => `With the ${plan} plan: keyword filters for each feed, and pauses.`,
+  accountWatchHint: (plan: string) => `With the ${plan} plan: instant alerts on the words you choose, keyword filters for each feed, and pauses.`,
   accountWatchIntro: 'For each feed, receive only the entries that contain one of the words to include, and none of the words to exclude. Separate words or phrases with commas; capitals and accents do not matter.',
   accountIncludeLabel: 'Only entries with one of these words',
   accountExcludeLabel: 'Never entries with these words',
@@ -602,6 +602,75 @@ If you did not ask for anything, ignore this email.
 
 --
 ${p.service} — ${p.baseUrl}`,
+  },
+  // Several feeds at once, OPML, alerts, sharing
+  join: {
+    manyTitle: 'Follow several feeds',
+    manyHeading: (n: number) => `Follow these ${n} feeds by email`,
+    manyIntro: 'One address, one confirmation. Untick what you do not want.',
+    manyLegend: 'Feeds',
+    manyUnavailable: 'cannot be read right now',
+    manyNone: 'None of these feeds can be read right now.',
+    confirmManyText: (n: number, cadence: string) => `You will receive the updates of ${n === 1 ? 'this feed' : `these ${n} feeds`}: ${cadence}.`,
+    confirmedManyText: (n: number) => `You will receive the next updates of ${n === 1 ? 'this feed' : `these ${n} feeds`}. Every email contains a one-click unsubscribe link.`,
+    confirmSubject: (n: number) => `Confirm your subscription to ${n === 1 ? '1 feed' : `${n} feeds`}`,
+    confirmBody: (p: { feeds: string; failed: string; cadence: string; link: string; days: number; service: string; baseUrl: string; contact: string }) => `Hello,
+
+Someone (you, probably) asked to receive by email the updates of:
+
+${p.feeds}
+${p.failed ? `\nThese could not be read, and are left out:\n\n${p.failed}\n` : ''}
+How often: ${p.cadence}, in one email.
+
+To confirm them all, open this link and click "Confirm":
+
+  ${p.link}
+
+If you did not ask for anything, do nothing: no other email will be sent to you,
+and your address will be erased in ${p.days} days.
+
+--
+${p.service} — ${p.baseUrl}
+Contact: ${p.contact}`,
+    importTitle: 'Import your feeds',
+    importIntro: 'Your feed reader can export its subscriptions as an OPML file (look for "Export" in its settings). Give that file here: every feed in it will reach you in one email.',
+    importFile: 'OPML file',
+    importButton: 'Import',
+    importInvalid: 'This file is not an OPML file, or it contains no feed.',
+    importDone: (p: { added: number; already: number }) => `${p.added === 1 ? '1 feed added' : `${p.added} feeds added`}${p.already ? `, ${p.already} already followed` : ''}.`,
+    importOver: (n: number, max: number) => `${n === 1 ? '1 feed was' : `${n} feeds were`} left out: an address can follow ${max} feeds.`,
+    importFailed: 'These could not be read:',
+    importRunning: 'The feeds are being read, which takes a few minutes. They will appear in "My subscriptions".',
+    moveHeading: 'Your feeds, elsewhere',
+    exportLink: 'Download my feeds (OPML)',
+    moveText: 'An OPML file works in every feed reader.',
+    alertsHeading: 'Alerts',
+    alertsIntro: (max: number) => `An entry with one of these words, in any of your feeds, is sent to you at once instead of waiting for your digest. At most ${max} alerts a day.`,
+    alertsLabel: 'Words or phrases, separated by commas',
+    alertsSave: 'Save the alerts',
+    alertHeading: (words: string) => `New: ${words}`,
+    alertSubject: (words: string, title: string) => `Alert (${words}): ${title}`,
+    alertWhy: 'You receive this alert because you asked to be told at once when these words appear in your feeds. These entries will not be repeated in your digest.',
+    alertStop: 'Stop the alerts',
+    alertStopText: 'Stop the alerts? Your digest continues.',
+    alertStopped: 'The alerts are stopped. Your digest continues.',
+    formHeading: 'Or a form',
+    formText: 'Your readers type their address on your site. It goes straight to us, not through your site, and they confirm by email. The form takes the look of your page.',
+    othersLabel: 'More feeds for the same link, one per line (optional)',
+    formPrivacy: 'What we do with your address',
+    shareTitle: 'Follow any site in one gesture',
+    shareIntro: (service: string) => `On any web page, one gesture is enough: ${service} finds the feeds of the page and you choose.`,
+    shareBookmarkHeading: 'On a computer: a bookmark',
+    shareBookmarkText: 'Drag this link to your bookmarks bar. On a page you like, click it.',
+    shareBookmarkLabel: (service: string) => `Follow with ${service}`,
+    sharePhoneHeading: 'On an Android phone: the Share menu',
+    sharePhoneSteps: (service: string): string[] => [
+      'Open this site in Chrome.',
+      'In the menu, choose "Add to Home screen", then "Install".',
+      `On a page you like, or in another app, choose "Share", then ${service}.`,
+    ],
+    shareNote: 'On an iPhone, sites cannot appear in the Share menu: copy the address of the page and paste it here.',
+    shareNothing: 'What was shared contains no web address.',
   },
   // Made-up feeds for the example emails (src/web/preview.ts)
   mailSample: [

@@ -36,6 +36,10 @@ HTTPS proxy, all in Docker.
 - **Subscribe by link**: `https://your.site/s?feed=<feed URL>` shows the feed's title and three
   latest entries, then asks for an address. A website's address works too: the
   feeds it announces are found.
+- **Several feeds at once**: a link can name up to 20 feeds (`/s?feed=…&feed=…`), and an OPML
+  file from any feed reader can be imported (`/import`, or the account page): one confirmation
+  for all. Readers can take their feeds away as OPML too.
+- **From any page**: a bookmark on a computer, the Share menu on Android (`/share`).
 - **Double opt-in** for everyone; a button (POST) behind every emailed link, so mail scanners
   cannot confirm or unsubscribe by following links.
 - **One digest per reader**: one email gathers all the feeds a reader follows, a section per
@@ -52,7 +56,7 @@ HTTPS proxy, all in Docker.
 - **Polite reading**: one read per feed whatever the number of subscribers, conditional
   requests, backoff, WebSub when the feed has a hub, and a `/robot` page for publishers.
 - **Deliverability**: DKIM signing, bounce handling through the bundled MTA, warm-up caps.
-- **Filters and pauses** (a paid plan for readers, set by the operator): only the entries with
+- **Keyword alerts, filters and pauses** (a paid plan for readers, set by the operator): only the entries with
   given words, never those with others; a feed paused for a week or until resumed.
 - **Dead feeds**: when a feed stops answering, its subscribers are told; it is retried daily and
   resumes by itself, or the subscriptions end after 30 days.
@@ -174,6 +178,8 @@ src/
   delivery.ts        one digest per reader, "at most once"
   schedule.ts        who gets their digest how often: plans, trial, sponsored feeds, slots
   watch.ts           readers' watch plan: keyword filters and pauses
+  alerts.ts          watch plan: entries with the reader's words, sent at once
+  many.ts, opml.ts   several feeds in one request; OPML import and export
   cycle.ts           one round (read, then send), under a database lock
   purge.ts           GDPR erasure
   deadfeeds.ts       telling subscribers when a feed stops answering

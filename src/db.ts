@@ -276,6 +276,18 @@ const MIGRATIONS: Migration[] = [
   ALTER TABLE publishers ADD COLUMN mail_tagline TEXT NOT NULL DEFAULT '';
   ALTER TABLE feeds ADD COLUMN served_host TEXT;
   `,
+  // 10: requests for several feeds, confirmed together (src/many.ts); keyword alerts (src/alerts.ts).
+  `
+  CREATE TABLE subscription_requests (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    subscriber_id INTEGER NOT NULL REFERENCES subscribers(id) ON DELETE CASCADE,
+    created_at    INTEGER NOT NULL
+  );
+  CREATE INDEX subscription_requests_subscriber ON subscription_requests(subscriber_id);
+  ALTER TABLE subscriptions ADD COLUMN request_id INTEGER;
+  CREATE INDEX subscriptions_request ON subscriptions(request_id) WHERE request_id IS NOT NULL;
+  ALTER TABLE subscribers ADD COLUMN alert_words TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 export const SCHEMA_VERSION = 1 + MIGRATIONS.length;
