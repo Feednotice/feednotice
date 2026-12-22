@@ -13,9 +13,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 // 'stop-daily' and 'stop-weekly': the links of digests sent before schema 8, still honoured.
-export type Purpose = 'confirm' | 'confirm-many' | 'unsubscribe' | 'manage' | 'websub' | 'stop-digest' | 'stop-alerts' | 'stop-daily' | 'stop-weekly';
+export type Purpose = 'confirm' | 'confirm-many' | 'unsubscribe' | 'manage' | 'websub' | 'stop-digest' | 'stop-alerts' | 'report-ai' | 'stop-daily' | 'stop-weekly';
 
-const WITHOUT_EXPIRY: Purpose[] = ['unsubscribe', 'websub', 'stop-digest', 'stop-alerts', 'stop-daily', 'stop-weekly'];
+const WITHOUT_EXPIRY: Purpose[] = ['unsubscribe', 'websub', 'stop-digest', 'stop-alerts', 'report-ai', 'stop-daily', 'stop-weekly'];
 
 function mac(secret: string, purpose: Purpose, payload: string): string {
   return createHmac('sha256', secret).update(`${purpose}|${payload}`).digest('base64url').slice(0, 27);

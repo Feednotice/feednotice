@@ -39,6 +39,8 @@ export interface PublisherRow {
   api_key_hint: string;
   webhook_url: string;
   webhook_secret: string;
+  /** They keep their feeds away from the AI provider. */
+  ai_optout: number;
   locale: Locale;
   created_at: number;
   terms_version: number | null;

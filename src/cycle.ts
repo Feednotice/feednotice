@@ -4,6 +4,8 @@
 
 import { randomUUID } from 'node:crypto';
 import { sendAlerts } from './alerts.ts';
+import { prepareBriefings } from './ai/briefing.ts';
+import { summarizeEntries } from './ai/summaries.ts';
 import type { Ctx } from './context.ts';
 import { acquireLock, releaseLock } from './db.ts';
 import { sendDeadFeedNotices } from './deadfeeds.ts';
@@ -35,6 +37,15 @@ export async function runCycle(ctx: Ctx): Promise<boolean> {
       return 0;
     });
     if (alerts) ctx.log(`sent: ${alerts} keyword alert(s)`);
+    // Before the digests that carry them; the provider's troubles never hold anything back.
+    if (ctx.ai) {
+      await summarizeEntries(ctx).catch((e: Error) => ctx.log(`AI summaries failed: ${e.message}`));
+      const briefs = await prepareBriefings(ctx).catch((e: Error) => {
+        ctx.log(`briefings failed: ${e.message}`);
+        return 0;
+      });
+      if (briefs) ctx.log(`prepared: ${briefs} briefing(s)`);
+    }
     const dig = await sendDigests(ctx);
     if (dig.mails || dig.failures) ctx.log(`sent: ${dig.mails} digest(s), ${dig.failures} failure(s)`);
     const dead = dig.deferred ? { sent: 0, deferred: true } : await sendDeadFeedNotices(ctx);

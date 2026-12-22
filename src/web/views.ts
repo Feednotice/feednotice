@@ -17,6 +17,9 @@ import {
 import { MAX_SUBSCRIPTIONS_PER_ADDRESS, type SubscriptionListItem } from '../subscriptions.ts';
 import { ALERTS_PER_DAY } from '../alerts.ts';
 import type { ImportResult } from '../many.ts';
+import { FOCUS_MAX } from '../ai/ai.ts';
+import { QUESTION_MAX, type Answer } from '../ai/questions.ts';
+import type { ReaderPlan } from '../schedule.ts';
 import { QUERY_MAX, SEARCH_LIMIT, type Found } from '../search.ts';
 import type { WebhookRow } from '../webhooks.ts';
 import { WORDS_MAX } from '../watch.ts';
@@ -155,6 +158,7 @@ fieldset { border: 1px solid var(--border); border-radius: 4px; margin: 1rem 0; 
 fieldset label { display: inline; font-weight: normal; }
 button { font: inherit; padding: .5rem 1.2rem; border: 0; border-radius: 4px; background: var(--accent); color: var(--bg); cursor: pointer; margin-top: 1rem; }
 button.quiet { background: transparent; color: var(--accent); border: 1px solid var(--accent); padding: .2rem .7rem; margin: 0; }
+input + button.quiet { margin-top: .6rem; }
 .error { border-left: 4px solid #b3261e; padding: .5rem 1rem; background: rgba(179,38,30,.08); }
 pre { white-space: pre-wrap; word-break: break-all; background: rgba(127,127,127,.12); padding: .8rem; border-radius: 4px; font-size: .85rem; }
 table { border-collapse: collapse; width: 100%; }
@@ -334,6 +338,58 @@ export function importedPage(p: Page, back: string, r: ImportResult): string {
 ${r.over ? `<p>${esc(m.join.importOver(r.over, MAX_SUBSCRIPTIONS_PER_ADDRESS))}</p>` : ''}
 ${r.failed.length ? `<p>${esc(m.join.importFailed)}</p>\n<ul>${r.failed.map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` : ''}
 <p><a href="${esc(withLang(back, locale))}">${esc(m.accountTitle)}</a></p>`);
+}
+
+/** Focuses, the reader's agreement, and questions (src/ai/). */
+function aiSection(p: Page, account: string, ai: AccountAi): string {
+  const { m, config } = p;
+  const n = config.ai.maxFocuses;
+  return `<h2>${esc(m.ai.heading)}</h2>
+<p>${esc(m.ai.intro(n))}</p>
+<form action="${esc(account)}" method="post">
+<input type="hidden" name="action" value="focuses">${langInput(p)}
+${Array.from({ length: n }, (_, i) => `<label for="focus-${i}">${esc(m.ai.focusLabel(i + 1))}</label>
+<input id="focus-${i}" name="focus" type="text" maxlength="${FOCUS_MAX}" value="${esc(ai.focuses[i])}"${i === 0 ? ` placeholder="${esc(m.ai.focusExample)}"` : ''}>`).join('\n')}
+<div class="check"><input id="ai-agree" name="agree" type="checkbox" value="1"${ai.agreed ? ' checked' : ''}> <label for="ai-agree">${esc(m.ai.consent)}</label></div>
+${ai.agreed ? `<p class="muted">${esc(m.ai.withdraw)}</p>` : ''}
+<button type="submit">${esc(m.ai.save)}</button>
+</form>
+${ai.agreed && ai.questionsLeft !== null ? questionForm(p, account, ai.questionsLeft, '') : ''}`;
+}
+
+function questionForm(p: Page, account: string, left: number, question: string): string {
+  const { m, config } = p;
+  return `<h2>${esc(m.ai.questionHeading)}</h2>
+${left > 0 ? `<form action="${esc(`${account}/ask`)}" method="post">
+${langInput(p)}
+<label for="question">${esc(m.ai.questionLabel(config.ai.historyDays))}</label>
+<input id="question" name="question" type="text" maxlength="${QUESTION_MAX}" required value="${esc(question)}">
+<button type="submit">${esc(m.ai.questionButton)}</button>
+</form>
+<p class="muted">${esc(m.ai.questionLeft(left))} ${esc(m.ai.questionNote)}</p>` : `<p>${esc(m.ai.answerQuota)}</p>`}`;
+}
+
+export function answerPage(p: Page, account: string, question: string, a: Answer, left: number): string {
+  const { m, config, locale } = p;
+  const mark = (i: number) => `<sup><a href="#source-${i + 1}">${i + 1}</a></sup>`;
+  const body = a.kind === 'answer'
+    ? `<p>${a.parts.map((x) => `${esc(x.text).replace(/\n{2,}/g, '</p><p>').replace(/\n/g, '<br>')}${x.sources.map(mark).join(' ')}`).join('')}</p>
+<p class="muted">${esc(m.ai.answerNote)}</p>
+<h2>${esc(m.ai.answerSources)}</h2>
+<ol class="entries">${a.sources.map((s, i) => `<li id="source-${i + 1}"><span class="title">${i + 1}. <a href="${esc(s.link)}">${esc(s.title || m.untitled)}</a></span><br><span class="muted">${esc(s.feed)} · ${esc(formatDate(locale, config.timeZone, s.date))}</span></li>`).join('')}</ol>`
+    : `<p class="notice" role="status">${esc({ nothing: m.ai.answerNothing, quota: m.ai.answerQuota, failed: m.ai.answerFailed }[a.kind])}</p>`;
+  return layout(p, m.ai.questionHeading, `
+<p><a href="${esc(withLang(account, locale))}">${esc(m.accountTitle)}</a></p>
+<h1>${esc(question || m.ai.questionHeading)}</h1>
+${body}
+${questionForm(p, account, left, a.kind === 'answer' ? '' : question)}`);
+}
+
+export function reportBriefingPage(p: Page, action: string, done: boolean): string {
+  const { m } = p;
+  return layout(p, m.ai.briefingReport, `<h1>${esc(m.ai.briefingReport)}</h1>
+<p>${esc(done ? m.ai.reported : m.ai.reportText)}</p>
+${done ? '' : `<form action="${esc(action)}" method="post">${langInput(p)}<button type="submit">${esc(m.ai.briefingReport)}</button></form>`}`);
 }
 
 function searchForm(p: Page, account: string, q: string): string {
@@ -550,6 +606,17 @@ export interface AccountExtras {
   alertWords?: string;
   /** May search past entries (src/search.ts). */
   search?: boolean;
+  /** The plan in force. */
+  plan?: ReaderPlan;
+  /** AI briefings and questions, when the service offers them and the plan includes them. */
+  ai?: AccountAi | null;
+}
+
+export interface AccountAi {
+  focuses: string[];
+  agreed: boolean;
+  /** Questions left this month; null when the plan has none. */
+  questionsLeft: number | null;
 }
 
 export function accountPage(
@@ -571,7 +638,7 @@ export function accountPage(
   const notice = extras.result && Object.hasOwn(m.accountResult, extras.result) ? `<p class="notice" role="status">${esc(m.accountResult[extras.result])}</p>` : '';
   return layout(p, m.accountTitle, `
 <h1>${esc(m.accountTitle)}</h1>
-<p class="muted">${esc(m.accountAddress(email))}${extras.watch ? ` · ${esc(m.accountPlan(m.watchPlanName))}${extras.planUntil ? ` ${esc(m.publisherPlanUntil(formatDate(locale, config.timeZone, extras.planUntil)))}` : ''}` : ''}</p>
+<p class="muted">${esc(m.accountAddress(email))}${extras.watch ? ` · ${esc(m.accountPlan(extras.plan && Object.hasOwn(m.ai.planNames, extras.plan) ? m.ai.planNames[extras.plan] : m.watchPlanName))}${extras.planUntil ? ` ${esc(m.publisherPlanUntil(formatDate(locale, config.timeZone, extras.planUntil)))}` : ''}` : ''}</p>
 ${notice}
 ${extras.digest && subs.length ? digestForm(p, action, extras.digest) : ''}
 ${extras.mailStyle && subs.length ? styleForm(p, action, extras.mailStyle) : ''}
@@ -585,6 +652,7 @@ ${hidden('action', 'stop')}${hidden('subscription', s.id)}${langInput(p)}
 <button class="quiet" type="submit">${esc(m.accountStop)}</button></form></td>
 </tr>`).join('\n')}
 </tbody></table>`}
+${extras.ai ? aiSection(p, action, extras.ai) : ''}
 ${extras.search && subs.some((s) => s.status === 'active') ? searchForm(p, action, '') : ''}
 ${extras.watch ? `<h2>${esc(m.join.alertsHeading)}</h2>
 <form action="${esc(action)}" method="post">
@@ -840,6 +908,14 @@ ${hidden('action', 'mail')}${langInput(p)}
 </form>
 <p><a href="${esc(withLang(`${action}/digest`, locale))}">${esc(m.publisherMailSeeDigest)}</a> · <a href="${esc(withLang(`${action}/confirmation`, locale))}">${esc(m.publisherMailSeeConfirmation)}</a></p>`}
 
+${config.ai.enabled ? `<h2>${esc(m.ai.optoutHeading)}</h2>
+<p>${esc(m.ai.optoutText)}</p>
+<form action="${esc(action)}" method="post">
+${hidden('action', 'ai')}${langInput(p)}
+<div class="check"><input id="ai-optout" name="optout" type="checkbox" value="1"${publisher.ai_optout ? ' checked' : ''}> <label for="ai-optout">${esc(m.ai.optoutLabel)}</label></div>
+<button type="submit">${esc(m.publisherSave)}</button>
+</form>` : ''}
+
 <h2>${esc(m.publisherDomainsHeading)}</h2>
 ${domains.length === 0 ? `<p>${esc(m.publisherNoDomain)}</p>` : domains.map((d) => `<div class="publisher">
 <p><strong>${esc(d.domain)}</strong> — ${d.verified_at ? esc(m.publisherVerified(d.method ?? 'file', formatDate(locale, config.timeZone, d.verified_at))) : esc(m.publisherNotVerified)}</p>
@@ -917,6 +993,7 @@ export function privacyPage(p: Page): string {
     operator: config.operatorName, contact: config.contactEmail, processors: config.processors,
     pendingDays: config.pendingTtlDays, suspendedDays: config.suspendedTtlDays,
   });
+  if (config.ai.enabled) sections.splice(4, 0, m.ai.privacy({ contact: config.contactEmail }));
   return layout(p, m.privacyTitle, `<h1>${esc(m.privacyTitle)}</h1>\n${renderSections(sections)}`);
 }
 

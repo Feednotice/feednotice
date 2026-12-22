@@ -324,6 +324,76 @@ const MIGRATIONS: Migration[] = [
   CREATE INDEX webhook_events_due ON webhook_events(next_at) WHERE next_at IS NOT NULL;
   CREATE INDEX webhook_events_publisher ON webhook_events(publisher_id, id);
   `,
+  // 12: optional AI briefings and questions (src/ai/). The readers' plans gain 'focus' and
+  // 'questions': SQLite cannot change a CHECK, so the table is rebuilt, as in 8.
+  {
+    foreignKeysOff: true,
+    sql: `
+  CREATE TABLE subscribers_new (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    email            TEXT NOT NULL UNIQUE,
+    created_at       INTEGER NOT NULL,
+    locale           TEXT NOT NULL DEFAULT 'en',
+    status           TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+    suspended_at     INTEGER,
+    suspended_reason TEXT,
+    plan             TEXT NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'daily', 'watch', 'focus', 'questions')),
+    plan_until       INTEGER,
+    cadence          TEXT NOT NULL DEFAULT 'daily' CHECK (cadence IN ('daily', 'weekly', 'monthly')),
+    digest_hour      INTEGER CHECK (digest_hour BETWEEN 0 AND 23),
+    digest_weekday   INTEGER CHECK (digest_weekday BETWEEN 1 AND 7),
+    next_digest_at   INTEGER NOT NULL DEFAULT 0,
+    mail_style       TEXT NOT NULL DEFAULT 'classic' CHECK (mail_style IN ('classic', 'compact', 'large', 'text')),
+    alert_words      TEXT NOT NULL DEFAULT '',
+    ai_consent_at    INTEGER
+  );
+  INSERT INTO subscribers_new (id, email, created_at, locale, status, suspended_at, suspended_reason, plan, plan_until, cadence, digest_hour, digest_weekday, next_digest_at, mail_style, alert_words)
+    SELECT id, email, created_at, locale, status, suspended_at, suspended_reason, plan, plan_until, cadence, digest_hour, digest_weekday, next_digest_at, mail_style, alert_words FROM subscribers;
+  -- Identifiers are never used again, even those of erased readers: old links must stay dead.
+  UPDATE sqlite_sequence SET seq = (SELECT seq FROM sqlite_sequence WHERE name = 'subscribers') WHERE name = 'subscribers_new' AND EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'subscribers');
+  INSERT INTO sqlite_sequence (name, seq) SELECT 'subscribers_new', seq FROM sqlite_sequence WHERE name = 'subscribers' AND NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'subscribers_new');
+  DROP TABLE subscribers;
+  ALTER TABLE subscribers_new RENAME TO subscribers;
+  CREATE INDEX subscribers_next ON subscribers(next_digest_at) WHERE status = 'active';
+
+  ALTER TABLE feeds ADD COLUMN ai_excluded INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE feeds ADD COLUMN tdm_reserved INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE publishers ADD COLUMN ai_optout INTEGER NOT NULL DEFAULT 0;
+  -- What a reader wants to hear about, in their words: personal data.
+  CREATE TABLE focuses (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    subscriber_id INTEGER NOT NULL REFERENCES subscribers(id) ON DELETE CASCADE,
+    text          TEXT NOT NULL
+  );
+  CREATE INDEX focuses_subscriber ON focuses(subscriber_id);
+  -- Ready for the reader's next digest; erased once sent.
+  CREATE TABLE briefings (
+    subscriber_id INTEGER PRIMARY KEY REFERENCES subscribers(id) ON DELETE CASCADE,
+    created_at    INTEGER NOT NULL,
+    body          TEXT NOT NULL
+  );
+  -- Shared by all readers.
+  CREATE TABLE entry_summaries (
+    entry_id INTEGER PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+    status   TEXT NOT NULL CHECK (status IN ('asked', 'done', 'failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    batch_id TEXT,
+    summary  TEXT
+  );
+  CREATE INDEX entry_summaries_batch ON entry_summaries(batch_id) WHERE batch_id IS NOT NULL;
+  CREATE TABLE ai_batches (
+    id         TEXT PRIMARY KEY,
+    created_at INTEGER NOT NULL,
+    checked_at INTEGER NOT NULL
+  ) WITHOUT ROWID;
+  CREATE TABLE ai_usage (
+    subscriber_id INTEGER NOT NULL REFERENCES subscribers(id) ON DELETE CASCADE,
+    month         TEXT NOT NULL,
+    questions     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (subscriber_id, month)
+  ) WITHOUT ROWID;
+  `,
+  },
 ];
 
 export const SCHEMA_VERSION = 1 + MIGRATIONS.length;

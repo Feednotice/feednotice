@@ -16,6 +16,7 @@
     "bench": "node --disable-warning=ExperimentalWarning scripts/bench.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.24.0",
     "fast-xml-parser": "^5.12.1",
     "nodemailer": "^10.6.2"
   },

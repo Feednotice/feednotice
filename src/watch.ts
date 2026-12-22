@@ -22,7 +22,7 @@ export const WORDS_MAX = 300;
 
 /** Filters, pauses and alerts. */
 export function readerHasWatch(s: Pick<SubscriberRow, 'plan' | 'plan_until'>, now: number): boolean {
-  return s.plan === 'watch' && (s.plan_until === null || s.plan_until > now);
+  return ['watch', 'focus', 'questions'].includes(s.plan) && (s.plan_until === null || s.plan_until > now);
 }
 
 export function findReader(ctx: Ctx, email: string): SubscriberRow | null {

@@ -8,6 +8,11 @@ export type StatKey =
   | 'mail.sent' // every email handed to the MTA
   | 'mail.updates' // emails carrying feed entries (one per entry, digest or burst)
   | 'mail.alerts' // keyword alerts
+  | 'ai.tokens_in' // sent to and received from the AI provider
+  | 'ai.tokens_out'
+  | 'ai.briefings'
+  | 'ai.questions'
+  | 'ai.reported' // briefings a reader reported as wrong
   | 'mail.failed' // refused at submission
   | 'mail.deferred' // rounds stopped by the sending cap
   | 'bounce.hard'

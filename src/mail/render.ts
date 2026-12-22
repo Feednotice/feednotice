@@ -9,7 +9,7 @@ import { formatDate, messages, type Locale } from '../i18n/index.ts';
 import type { Cadence, EntryRow, FeedRow } from '../model.ts';
 import { signToken } from '../tokens.ts';
 import {
-  esc, heading as title, Images, item, letter, link, mailPage, note as noteBox, paragraphs, sectionHeader, soft,
+  esc, heading as title, Images, item, letter, link, mailPage, note as noteBox, paragraphs, sectionHeader, soft, subheading,
   type MailBranding, type MailStyle, type PageOptions,
 } from './design.ts';
 import type { MailAttachment, OutgoingMail } from './mailer.ts';
@@ -130,8 +130,36 @@ function moreLine(config: Config, locale: Locale, s: { more: number; moreLink: s
   return { text: [`${label}: ${s.moreLink}`, ''], html: `<p style="margin:20px 0 0">${link(s.moreLink, label, config.mailColor)}</p>` };
 }
 
+/** What is new on the reader's focuses, written by a model from entries of the same digest (src/ai/). */
+export interface Briefing {
+  subscriberId: number;
+  focuses: { focus: string; points: { text: string; sources: { title: string; link: string }[] }[] }[];
+}
+
+function briefingBlock(config: Config, locale: Locale, b: Briefing | null, style: MailStyle): { text: string[]; html: string } {
+  if (!b) return { text: [], html: '' };
+  const msg = messages(locale);
+  const m = msg.ai;
+  const report = `${config.baseUrl}/u/ai/${signToken(config.secret, 'report-ai', b.subscriberId)}`;
+  return {
+    text: [
+      `== ${m.briefingHeading} ==`, '',
+      ...b.focuses.flatMap((f) => [`${f.focus}`, ...(f.points.length
+        ? f.points.flatMap((p) => [`- ${p.text}`, ...p.sources.map((s) => `  ${s.title}: ${s.link}`)])
+        : [`  ${m.briefingNothing}`]), '']),
+      m.briefingNote, `${msg.label(m.briefingReport)} ${report}`, '',
+    ],
+    html: `<div class="note" style="margin:18px 0 0;padding:14px 18px;background:#f3f1ea">
+${subheading(m.briefingHeading, 2, style)}
+${b.focuses.map((f) => `${subheading(f.focus, 3, style)}
+${f.points.length ? `<ul style="margin:4px 0 0;padding-left:20px">${f.points.map((p) => `<li style="margin:0 0 6px">${esc(p.text)} ${p.sources.map((s, i) => `[${link(s.link, p.sources.length > 1 ? `${i + 1}. ${truncate(s.title, 40)}` : truncate(s.title, 60), config.mailColor)}]`).join(' ')}</li>`).join('')}</ul>` : soft(esc(m.briefingNothing), style, '2px 0 0')}`).join('\n')}
+${soft(`${esc(m.briefingNote)} ${link(report, m.briefingReport, SOFT_LINK)}`, style, '12px 0 0')}
+</div>`,
+  };
+}
+
 /** What a digest looks like: the reader's style, and the publisher's look (paid plans). */
-export interface DigestLook { style?: MailStyle; branding?: MailBranding | null }
+export interface DigestLook { style?: MailStyle; branding?: MailBranding | null; briefing?: Briefing | null }
 
 /** Shown next to the subject in the list of messages: the first titles. */
 function preheaderOf(sections: { items: DigestItem[] }[]): string {
@@ -151,6 +179,7 @@ export function renderDigestMail(
   const n = entries.length;
   const heading = m.digestHeading[kind];
   const { style = 'classic', branding = null } = look;
+  const brief = briefingBlock(config, locale, look.briefing ?? null, style);
   const f = footer(config, locale, feed, subscriptionId);
   const [section] = digestSections(config, locale, [{ feed, entries }], 400, style);
   const note = noticeLines(config, locale, extra);
@@ -159,6 +188,7 @@ export function renderDigestMail(
     `${heading} — ${feed.title}`,
     '',
     ...note.text,
+    ...brief.text,
     ...section.items.flatMap((b) => [`* ${b.e.title}`, ...(b.date ? [`  ${b.date}`] : []), ...(b.summary ? [indent(b.summary)] : []), `  ${b.link}`, '']),
     ...more.text,
     f.text,
@@ -173,6 +203,7 @@ export function renderDigestMail(
       const body = `${title(heading, style)}
 ${soft(esc(m.count(n)), style)}
 ${note.html}
+${brief.html}
 ${sectionHeader(feed.title, style, config.mailColor, branding, images)}
 ${itemsHtml(config, section, style, branding, 3)}
 ${more.html}`;
@@ -196,7 +227,7 @@ export interface MailSection { subscriptionId: number; feed: FeedRow; entries: E
 /** One digest gathering several feeds: a section per feed, each with its own unsubscribe link. */
 export function renderMergedDigestMail(
   config: Config, locale: Locale, sections: MailSection[],
-  to: string, subscriberId: number, kind: Cadence, extra: DigestNotice | null = null, style: MailStyle = 'classic',
+  to: string, subscriberId: number, kind: Cadence, extra: DigestNotice | null = null, style: MailStyle = 'classic', briefing: Briefing | null = null,
 ): OutgoingMail {
   const msg = messages(locale);
   const m = msg.mail;
@@ -205,11 +236,13 @@ export function renderMergedDigestMail(
   const stop = stopDigestUrl(config, subscriberId);
   const manage = `${config.baseUrl}/account?lang=${locale}`;
   const note = noticeLines(config, locale, extra);
+  const brief = briefingBlock(config, locale, briefing, style);
   const blocks = digestSections(config, locale, sections, 300, style).map((s) => ({ ...s, unsub: unsubscribeUrl(config, s.source.subscriptionId), moreOn: moreLine(config, locale, s) }));
   const text = [
     heading,
     '',
     ...note.text,
+    ...brief.text,
     ...blocks.flatMap((b) => [
       `== ${b.feed.title} ==`,
       '',
@@ -235,6 +268,7 @@ export function renderMergedDigestMail(
       const body = `${title(heading, style)}
 ${soft(blocks.map((b) => `${esc(b.feed.title)}&nbsp;(${b.source.entries.length})`).join(' · '), style)}
 ${note.html}
+${brief.html}
 ${blocks.map((b) => `${sectionHeader(b.feed.title, style, config.mailColor, b.source.branding ?? null, images)}
 ${itemsHtml(config, b, style, b.source.branding ?? null, 3)}
 ${b.moreOn.html}

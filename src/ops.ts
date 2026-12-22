@@ -121,6 +121,10 @@ export function renderReport(ctx: Ctx, day: string, week: Totals, yesterday: Tot
     ['  confirmed', n(t, 'sub.confirmed')],
     ['  stopped', n(t, 'sub.stopped')],
     ['feeds declared dead', n(t, 'feed.died')],
+    ...(ctx.config.ai.enabled ? [
+      ['AI briefings', n(t, 'ai.briefings')], ['  reported as wrong', n(t, 'ai.reported')], ['AI questions', n(t, 'ai.questions')],
+      ['AI tokens in', n(t, 'ai.tokens_in')], ['AI tokens out', n(t, 'ai.tokens_out')],
+    ] as [string, number][] : []),
   ];
   const dead = ctx.db.prepare("SELECT title, url, dead_at FROM feeds WHERE status = 'dead' ORDER BY dead_at DESC LIMIT 10").all() as { title: string; url: string }[];
   const text = [

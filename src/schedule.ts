@@ -2,7 +2,7 @@
 // feeds (src/delivery.ts); the period is their choice (daily, weekly or monthly), within what
 // their plan gives them:
 //
-// - a paid reader plan ('daily' or 'watch'), or the first TRIAL_DAYS after the reader's first
+// - a paid reader plan ('daily', 'watch', 'focus' or 'questions'), or the first TRIAL_DAYS after the reader's first
 //   subscription, give daily digests;
 // - otherwise a reader who asked for daily gets FREE_CADENCE (weekly by default);
 // - a sponsored feed reaches its readers daily all the same: the operator sponsors it
@@ -23,7 +23,7 @@ import { DAY } from './ratelimit.ts';
 import { getState, setState } from './stats.ts';
 
 export type ReaderPlan = SubscriberRow['plan'];
-export const READER_PLANS: readonly ReaderPlan[] = ['free', 'daily', 'watch'];
+export const READER_PLANS: readonly ReaderPlan[] = ['free', 'daily', 'watch', 'focus', 'questions'];
 
 type Reader = Pick<SubscriberRow, 'plan' | 'plan_until' | 'created_at' | 'cadence'>;
 

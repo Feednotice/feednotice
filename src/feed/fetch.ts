@@ -30,6 +30,8 @@ export type FetchErrorCode =
 export type FetchResult =
   | {
     kind: 'ok'; body: string; finalUrl: string; etag: string | null; lastModified: string | null; maxAgeSeconds: number | null; contentType: string;
+    /** The server reserves text and data mining rights ("tdm-reservation: 1"). */
+    tdmReserved: boolean;
     /** Reached through redirects that were all permanent (301, 308): the feed has moved. */
     movedPermanently?: boolean;
     /** The body as received (after decompression), for content that is not text. */
@@ -193,6 +195,7 @@ function requestOnce(url: string, opts: FetchOptions, conditional: boolean): Pro
           lastModified: typeof res.headers['last-modified'] === 'string' ? res.headers['last-modified'] : null,
           maxAgeSeconds: maxAge,
           contentType,
+          tdmReserved: String(res.headers['tdm-reservation'] ?? '').trim() === '1',
         });
       });
     });

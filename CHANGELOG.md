@@ -6,7 +6,7 @@ setting that must be changed is called out under **Upgrading**. Images:
 
 ## Unreleased
 
-**Upgrading**: the database schema goes from 8 to 11 at start-up (a few seconds more
+**Upgrading**: the database schema goes from 8 to 12 at start-up (a few seconds more
 the first time, to index past entries for the search). Set `MAIL_COLOR` to your colour.
 
 - **Emails redesigned**: digests, confirmation and sign-in links share one layout that adapts to
@@ -25,6 +25,8 @@ the first time, to index past entries for the search). Set `MAIL_COLOR` to your 
 - **Search** in the entries of one's feeds, from the account page; it comes with daily digests.
 - **API and webhooks** for publishers on the business plan (docs/api.md): numbers, subscription
   requests, new entries, feeds that stop answering. Never an address, nor a count below 5.
+- **AI briefings and questions**, optional and off by default (docs/ai.md): with your own key, for
+  readers on the new `focus` and `questions` plans who agree to it. Publishers can refuse.
 - **Publishers with a paid plan have their look in emails**: logo (inside the email), colour,
   font and a line of text, above their own entries and on the confirmation email, with previews.
 
