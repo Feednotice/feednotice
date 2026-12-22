@@ -64,7 +64,8 @@ jobs:
 
       - name: Start the stack
         run: |
-          docker compose up -d
+          # Some runners have something on our ports: say what, or the failure tells nothing.
+          docker compose up -d || { sudo ss -Hltnp '( sport = :25 or sport = :80 or sport = :443 )'; exit 1; }
           for i in $(seq 1 30); do
             [ "$(docker inspect -f '{{.State.Health.Status}}' feednotice-app-1)" = healthy ] && break
             sleep 2
